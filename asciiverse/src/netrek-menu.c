@@ -773,6 +773,18 @@ static int run_client(char *const extra[], int with_pass)
   if (pid == 0)
     {
       setenv("NETREK_LOG", log, 1);
+      /* What the client prints before its screen is up goes to the log
+       * too; it draws on the terminal (/dev/tty) all the same. */
+      {
+        int fd = open(log, O_WRONLY | O_CREAT | O_APPEND, 0644);
+
+        if (fd >= 0)
+          {
+            dup2(fd, STDOUT_FILENO);
+            dup2(fd, STDERR_FILENO);
+            close(fd);
+          }
+      }
       if (picture)
         setenv("NETREK_PICTURE", picture, 1);
       /* The client finds pixmaps/ beside it. */
