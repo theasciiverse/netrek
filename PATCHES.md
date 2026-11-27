@@ -1,0 +1,108 @@
+# Changes from upstream
+
+This is the Asciiverse packaging of [Netrek](https://www.netrek.org/),
+the team space battle game: sixteen players in four teams fight over
+forty planets in real time. It grew from Chris Guthrie's Xtrek (1986)
+into Netrek in 1988 and has been played on the Internet ever since.
+
+Two upstreams live in this repository:
+
+- **Netrek Client COW**, github.com/quozl/netrek-client-cow (remote
+  `upstream`), kept by James Cameron. Our branch `asciiverse` is built
+  on `master` after 3.3.4.
+- **The Vanilla Netrek server**, github.com/quozl/netrek-server (remote
+  `server`), as a git subtree in `server/`, after 2.20.0.
+
+The `asciiverse` branch carries the changes below. The game itself, its
+rules and the network protocol are untouched.
+
+## The terminal backend, written as a COW port
+
+COW draws through `Wlib.h`, a window layer of about fifty functions
+with backends for X11, SDL2 and Win32. `term/` is a fourth, for text
+terminals, chosen with `./configure --with-backend=term`. No game code
+changed. It is written in COW's style so it could be offered upstream;
+whether to do that is David's call.
+
+- **`term/av_*.c`: Aftershock's terminal frontend**, copied from
+  github.com/theasciiverse/aftershock in one commit, then changed in a
+  second: output can go to a descriptor of its own (COW prints to
+  stdout, which now goes to the session log), the kitty keyboard
+  protocol can be turned off (Netrek wants typed characters, not key
+  codes), and the mouse can report in cells when a terminal does not
+  tell its size in pixels.
+- **`term/termwindow.c`: the window layer.** Every graphics window is
+  an RGB canvas, as in the SDL2 backend. The tactical and galactic
+  windows are pictures, side by side, shown in sextants (the default),
+  Braille, half blocks or chafa; F2 cycles them. Text drawn into them
+  (planet names, the message of the day, the ship's letters) is laid
+  over the picture as real terminal text. Text windows (the dashboard,
+  the warning line, messages, reviews, the player list) are terminal
+  text in a dock under the pictures, two columns from 150 columns wide;
+  other windows (help, options, planet and rank lists, the entry
+  window) open as framed boxes over the pictures. The layout follows a
+  resize.
+- **Aiming.** With a mouse, Netrek plays as it always has: left fires a
+  torpedo, middle a phaser, right steers, all at the pointer (SGR
+  any-event tracking, in pixels where the terminal gives them). Without
+  one, Left and Right turn an aim marker around your ship, Up steers
+  along it, and the fire keys (t, p, and the rest) fire along it.
+  Moving the mouse over the picture puts aiming back on the pointer.
+- **Keys.** Typed characters go to the game as typed, so every COW key
+  binding and macro works. Ctrl-Q, as everywhere in Asciiverse, quits
+  the way closing the window would.
+- **`term/termsprite.c`**: the PNG ships, planets and explosions of the
+  SDL2 backend, read with libpng.
+- **Sound** is off in the terminal build (`SKIP_SOUND`): upstream ships
+  no sound files, as the licence of the old set is unknown.
+- **Session log.** What the client prints, the layout whenever it
+  changes, every key and mouse button, the ship's state, and every 30
+  seconds the text on the screen go to the file named by `NETREK_LOG`.
+- `configure.ac`, `system.mk.in`, `config.h.in`, `manifest`: the term
+  backend and `--without-chafa`. The X11 and SDL2 builds are as before.
+
+## The server
+
+- **Robot names.** One of the twenty pre-T robot names is gone:
+  "Emasculator" is now "Vaporizer" (`robots/pret.c`, `basep.c`,
+  `newbie.c`).
+- **A relocatable server.** `getpath()` already took `BINDIR` and
+  `LIBDIR` from the environment, but the netrekd pid file, the ports
+  file, the metaservers list, the ban and robot files and a few more
+  still used the directories compiled in. They all go through
+  `getpath` now, with `SYSCONFDIR` and `LOCALSTATEDIR` as well, so one
+  installed server can run with its configuration and its players in
+  any folder.
+
+## The Asciiverse package
+
+- **One menu** (`asciiverse/src/netrek-menu.c`, the `netrek` program in
+  the archive):
+  - **Play here**: the Vanilla server on this machine only
+    (127.0.0.1, port 2592) with pre-T robots (`PRET=1`), and you.
+    Robots come in until each team has four ships and leave as people
+    join. When you quit, the server stops.
+  - **Host**: the same game, open to the local network on port 2592,
+    with this machine's addresses on screen for friends.
+  - **Join**: a server by name or address (`host` or `host:port`).
+  - **Server list**: COW's own metaserver list (`-m`), the public
+    games. Nothing contacts a metaserver unless you choose this, and
+    your own server is never listed on one.
+  - The same as options: `--play`, `--host`, `--join HOST[:PORT]`,
+    `--list`, and `--picture sextant|braille|half|chafa`.
+- **State folder**: `$XDG_STATE_HOME/netrek` (`~/.local/state/netrek`):
+  `netrekrc` (the client's options, made once, then yours), `login`
+  (the name you play under and a password made for your own server),
+  `server/etc` and `server/var` (the server's configuration and its
+  player database), and `logs/` with one log a session for the menu,
+  the client and the server. The programs, the server and the pictures
+  sit beside the binary.
+- **Build** (`asciiverse/build.sh`): the client with the term backend
+  and the server, each in a copy of the tree, into `av-build/netrek/`.
+  `CHAFA=0` builds without chafa.
+
+## Left out
+
+- **Windows.** The server needs SysV shared memory and fork, so Play
+  here and Host are Unix only.
+- The X11 and SDL2 clients and sound: this edition is for terminals.
