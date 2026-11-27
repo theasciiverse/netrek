@@ -131,6 +131,8 @@ int term_dirty = 1;
 #define MAX_WINDOWS 256
 static struct term_window *wins[MAX_WINDOWS];
 static int nwins;
+static struct term_window *spr_win;     /* see "Enlarged sprites" */
+static int nsprs;
 static int mapseq;
 
 static struct term_window *win_of(W_Window w)
@@ -350,6 +352,11 @@ void W_DestroyWindow(W_Window window)
 
   if (!w)
     return;
+  if (w == spr_win)
+    {
+      nsprs = 0;
+      spr_win = NULL;
+    }
   for (i = 0; i < nwins; i++)
     {
       if (wins[i] == w)
@@ -782,6 +789,169 @@ static void item_add(struct term_window *w, int x, int y, const char *s,
 }
 
 /* =========================================================================
+ * Enlarged sprites
+ * ========================================================================= */
+
+/* The tactical window is 500 pixels wide and a terminal shows it in about
+ * two hundred, so a 20 pixel ship would be a smudge of a few cells whose
+ * heading cannot be read.  Sprites and bitmaps drawn into it are kept in
+ * this list instead of the canvas and drawn at the terminal's resolution,
+ * enlarged about their centres (see draw_sprites).  Positions are the
+ * game's own: only the pictures grow.  An entry lives until the game
+ * clears its rectangle, as its pixels would. */
+struct term_spr {
+  int x, y, width, height;      /* in the window, as the game drew it */
+  const uint8_t *rgba;          /* a sprite view, or NULL */
+  int stride;
+  const struct term_icon *icon; /* a bitmap, or NULL */
+  uint32_t rgb;                 /* a bitmap's colour */
+};
+
+#define MAX_SPRS 512
+static struct term_spr sprs[MAX_SPRS];
+static int nsprs;
+static struct term_window *spr_win;     /* the window they belong to */
+
+static int captures(const struct term_window *w)
+{
+  return w && w->type == TWIN_GRAPH && is_named(w, "local") &&
+    !getenv("NETREK_SMALL_SPRITES");
+}
+
+static void spr_add(struct term_window *w, const struct term_spr *e)
+{
+  /* The same picture again in the same place replaces the old one. */
+  for (int i = 0; i < nsprs; i++)
+    if (sprs[i].x == e->x && sprs[i].y == e->y &&
+        sprs[i].width == e->width && sprs[i].height == e->height &&
+        sprs[i].rgba == e->rgba && sprs[i].icon == e->icon)
+      {
+        sprs[i] = *e;
+        term_dirty = 1;
+        return;
+      }
+  if (nsprs == MAX_SPRS)
+    {
+      memmove(sprs, sprs + 1, (MAX_SPRS - 1) * sizeof(*sprs));
+      nsprs--;
+    }
+  spr_win = w;
+  sprs[nsprs++] = *e;
+  term_dirty = 1;
+}
+
+int term_sprite_capture(struct term_window *w, int x, int y, int width,
+                        int height, const uint8_t *rgba, int stride)
+{
+  struct term_spr e;
+
+  if (!captures(w) || !rgba)
+    return 0;
+  memset(&e, 0, sizeof(e));
+  e.x = x;
+  e.y = y;
+  e.width = width;
+  e.height = height;
+  e.rgba = rgba;
+  e.stride = stride;
+  spr_add(w, &e);
+  return 1;
+}
+
+void term_sprite_forget(const uint8_t *rgba, size_t len)
+{
+  int i = 0;
+
+  if (!rgba)
+    return;
+  while (i < nsprs)
+    if (sprs[i].rgba >= rgba && sprs[i].rgba < rgba + len)
+      sprs[i] = sprs[--nsprs];
+    else
+      i++;
+}
+
+static int icon_capture(struct term_window *w, int x, int y,
+                        const struct term_icon *icon, uint32_t rgb)
+{
+  struct term_spr e;
+
+  if (!captures(w))
+    return 0;
+  memset(&e, 0, sizeof(e));
+  e.x = x;
+  e.y = y;
+  e.width = icon->width;
+  e.height = icon->height;
+  e.icon = icon;
+  e.rgb = rgb;
+  spr_add(w, &e);
+  return 1;
+}
+
+/* Entries whose rectangle a clear touches go, as their pixels would. */
+static void spr_clear(const struct term_window *w, int x, int y, int width,
+                      int height)
+{
+  int i = 0;
+
+  if (w != spr_win)
+    return;
+  while (i < nsprs)
+    {
+      const struct term_spr *e = &sprs[i];
+
+      if (e->x < x + width && e->x + e->width > x &&
+          e->y < y + height && e->y + e->height > y)
+        {
+          sprs[i] = sprs[--nsprs];
+          term_dirty = 1;
+        }
+      else
+        i++;
+    }
+}
+
+/* How much the pictures grow: a ship (20 pixels) is drawn about
+ * SHIP_CELLS cells wide, never smaller than the game drew it and at most
+ * three times; planets and other large pictures grow half as much. */
+#define SHIP_CELLS 9.0
+#define MAX_GROW 3.0
+
+static double grow_for(const struct term_spr *e, double cells_per_px)
+{
+  double g = SHIP_CELLS / (20.0 * cells_per_px);
+
+  if (g < 1.0)
+    g = 1.0;
+  if (g > MAX_GROW)
+    g = MAX_GROW;
+  if (e->width >= 28 || e->height >= 28)
+    g = 1.0 + (g - 1.0) / 2.0;
+  return g;
+}
+
+static int spr_pixel(const struct term_spr *e, int u, int v, uint32_t *rgb)
+{
+  if (e->icon)
+    {
+      if (!e->icon->bits[v * e->icon->width + u])
+        return 0;
+      *rgb = e->rgb;
+      return 1;
+    }
+  else
+    {
+      const uint8_t *p = e->rgba + (size_t) v * e->stride + (size_t) u * 4;
+
+      if (p[3] < 128)
+        return 0;
+      *rgb = ((uint32_t) p[0] << 16) | ((uint32_t) p[1] << 8) | p[2];
+      return 1;
+    }
+}
+
+/* =========================================================================
  * Drawing
  * ========================================================================= */
 
@@ -796,6 +966,8 @@ void W_ClearWindow(W_Window window)
     case TWIN_GRAPH:
       if (w->px)
         memset(w->px, 0, (size_t) w->width * w->height * sizeof(uint32_t));
+      if (w == spr_win)
+        nsprs = 0;
       w->nitems = 0;
       grid_fill(w, 0, 0, w->cols, w->rows, 1, TERM_NOBG);
       break;
@@ -825,6 +997,7 @@ void W_ClearArea(W_Window window, int x, int y, int width, int height)
       int c0, r0, c1, r1;
 
       term_fill_px(w, x, y, width, height, 0);
+      spr_clear(w, x, y, width, height);
       items_clear_rect(w, x, y, width, height);
       px_to_cells(w, x, y, width, height, &c0, &r0, &c1, &r1);
       grid_fill(w, c0, r0, c1, r1, 1, TERM_NOBG);
@@ -1096,6 +1269,8 @@ static void write_bitmap(int x, int y, W_Icon bit, W_Color color)
     return;
   w = icon->target;
   if (!w->px)
+    return;
+  if (icon_capture(w, x, y, icon, c))
     return;
   for (int j = 0; j < icon->height; j++)
     for (int i = 0; i < icon->width; i++)
@@ -2343,6 +2518,9 @@ static void picture_lines(const struct region *g, struct term_window *w)
     }
 }
 
+static void sprite_anchor(const struct region *g, struct term_window *w,
+                          int *ax, int *ay);
+
 static void picture_text(const struct region *g, struct term_window *root)
 {
   size_t need = (size_t) g->pcols * g->prows;
@@ -2374,8 +2552,12 @@ static void picture_text(const struct region *g, struct term_window *root)
     {
       const struct ptext *p = &ptexts[i];
       const struct term_item *t = p->t;
-      int ay = p->ay + W_Textheight / 2;
-      int col = (int) ((long) p->ax * g->pcols / root->width);
+      int pax = p->ax, pay = p->ay, ay, col;
+
+      if (p->depth == 0)
+        sprite_anchor(g, root, &pax, &pay);
+      ay = pay + W_Textheight / 2;
+      col = (int) ((long) pax * g->pcols / root->width);
       int row = (int) ((long) ay * g->prows / root->height);
       int first = 0, last = t->len - 1, r, placed = -1;
 
@@ -2438,6 +2620,102 @@ static void picture_text(const struct region *g, struct term_window *root)
     }
 }
 
+/* The enlarged sprites of a picture, into the frame.  Each frame pixel
+ * takes the brightest opaque source pixel it covers, as scale_into_frame
+ * does, so that thin details survive. */
+static void draw_sprites(const struct region *g, struct term_window *w,
+                         int fx0, int fy0, int fw, int fh, int fstride)
+{
+  double sx = (double) fw / w->width, sy = (double) fh / w->height;
+  double cpp = (double) g->pcols / w->width;
+
+  if (w != spr_win)
+    return;
+  for (int i = 0; i < nsprs; i++)
+    {
+      const struct term_spr *e = &sprs[i];
+      double gr = grow_for(e, cpp);
+      double cx = e->x + e->width / 2.0, cy = e->y + e->height / 2.0;
+      int dw = (int) lround(e->width * sx * gr);
+      int dh = (int) lround(e->height * sy * gr);
+      int dx0 = fx0 + (int) lround(cx * sx) - dw / 2;
+      int dy0 = fy0 + (int) lround(cy * sy) - dh / 2;
+
+      if (dw < 1)
+        dw = 1;
+      if (dh < 1)
+        dh = 1;
+      for (int j = 0; j < dh; j++)
+        {
+          int y = dy0 + j, v0 = j * e->height / dh;
+          int v1 = (j + 1) * e->height / dh;
+
+          if (y < fy0 || y >= fy0 + fh)
+            continue;
+          if (v1 <= v0)
+            v1 = v0 + 1;
+          for (int k = 0; k < dw; k++)
+            {
+              int x = dx0 + k, u0 = k * e->width / dw;
+              int u1 = (k + 1) * e->width / dw;
+              uint32_t best = 0, c;
+              unsigned bl = 0;
+              int any = 0;
+
+              if (x < fx0 || x >= fx0 + fw)
+                continue;
+              if (u1 <= u0)
+                u1 = u0 + 1;
+              for (int v = v0; v < v1 && v < e->height; v++)
+                for (int u = u0; u < u1 && u < e->width; u++)
+                  if (spr_pixel(e, u, v, &c))
+                    {
+                      if (!any || lum(c) > bl)
+                        {
+                          best = c;
+                          bl = lum(c);
+                        }
+                      any = 1;
+                    }
+              if (any)
+                frame_plot(x, y, best, fstride);
+            }
+        }
+    }
+}
+
+/* Text beside an enlarged sprite (a ship's number at its corner, a
+ * planet's name under it) moves out with the sprite's edge. */
+static void sprite_anchor(const struct region *g, struct term_window *w,
+                          int *ax, int *ay)
+{
+  const struct term_spr *best = NULL;
+  double cpp;
+
+  if (w != spr_win)
+    return;
+  for (int i = 0; i < nsprs; i++)
+    {
+      const struct term_spr *e = &sprs[i];
+
+      if (*ax >= e->x - 2 && *ax <= e->x + e->width + 2 &&
+          *ay >= e->y - 2 && *ay <= e->y + e->height + 2 &&
+          (!best || e->width * e->height > best->width * best->height))
+        best = e;
+    }
+  if (!best)
+    return;
+  cpp = (double) g->pcols / w->width;
+  {
+    double gr = grow_for(best, cpp);
+    double cx = best->x + best->width / 2.0;
+    double cy = best->y + best->height / 2.0;
+
+    *ax = (int) lround(cx + (*ax - cx) * gr);
+    *ay = (int) lround(cy + (*ay - cy) * gr);
+  }
+}
+
 static void draw_picture(const struct region *g, int fstride)
 {
   struct term_window *w = g->win;
@@ -2448,6 +2726,7 @@ static void draw_picture(const struct region *g, int fstride)
   if (!src || !ln_begin(g->cols, g->rows))
     return;
   scale_into_frame(src, w->width, w->height, fx0, fy0, fw, fh, fstride);
+  draw_sprites(g, w, fx0, fy0, fw, fh, fstride);
 
   /* The keyboard aim marker: dots out from the ship. */
   if (aim_kbd && is_named(w, "local") && in_game())

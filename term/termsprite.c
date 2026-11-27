@@ -284,11 +284,25 @@ void term_GetPixmaps(W_Window tactical, W_Window galactic)
     pixMissing |= NO_CLK_PIX;
 
   pixMissing &= ~NO_HALOS;
+
+  /* A terminal cell shows two colours, and the colour ship pictures
+   * (grey hulls with red and blue details) turn to mush in them.  The
+   * one bit ship bitmaps in team colours stay sharp, so they are the
+   * default here; "shipPix: on" brings the pictures back. */
+  if (!getdefault("shipPix") && !getdefault("indPix") &&
+      !getdefault("fedPix") && !getdefault("romPix") &&
+      !getdefault("kliPix") && !getdefault("oriPix"))
+    pixFlags |= NO_IND_PIX | NO_FED_PIX | NO_ROM_PIX | NO_KLI_PIX |
+      NO_ORI_PIX;
 }
 
 static void draw_view(struct term_sprite *s, int x, int y)
 {
   if (!s->rgba || !s->target || s->view < 0 || s->view >= s->nviews)
+    return;
+  if (term_sprite_capture(s->target, x, y, s->width, s->height,
+                          s->rgba + (size_t) s->view * s->height * s->width * 4,
+                          s->width * 4))
     return;
   term_blend_rgba(s->target, x, y, s->width, s->height,
                   s->rgba + (size_t) s->view * s->height * s->width * 4,
@@ -321,7 +335,7 @@ void W_ClearSpriteAbsolute(void *sprite_v, int x, int y)
   struct term_sprite *s = (struct term_sprite *) sprite_v;
 
   if (s && s->target)
-    term_fill_px(s->target, x, y, s->width, s->height, 0);
+    W_ClearArea((W_Window) s->target, x, y, s->width, s->height);
 }
 
 void *S_Ship(int playerno)
@@ -555,6 +569,7 @@ void W_DropImage(void *sprite_v)
 
   if (!s)
     return;
+  term_sprite_forget(s->rgba, (size_t) s->width * s->height * s->nviews * 4);
   free(s->rgba);
   free(s);
 }

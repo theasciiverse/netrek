@@ -83,6 +83,13 @@ void term_blend_rgba(struct term_window *w, int x, int y, int width,
 void term_fill_px(struct term_window *w, int x, int y, int width,
                   int height, uint32_t rgb);
 
+/* Sprites and bitmaps drawn into the tactical window are kept as a list
+ * and drawn enlarged at the terminal's resolution (termwindow.c).  Each
+ * returns 1 when it took the drawing, 0 when it is for the canvas. */
+int term_sprite_capture(struct term_window *w, int x, int y, int width,
+                        int height, const uint8_t *rgba, int stride);
+void term_sprite_forget(const uint8_t *rgba, size_t len);
+
 /* termsprite.c */
 void term_GetPixmaps(W_Window tactical, W_Window galactic);
 
