@@ -1365,6 +1365,7 @@ static void on_key(unsigned code, int down, unsigned mods)
 
   if (!down)
     return;
+  fprintf(stderr, "termwindow: key %u mods %u\n", code, mods);
   memset(&ev, 0, sizeof(ev));
 
   switch (code)
@@ -1481,6 +1482,8 @@ static void on_mouse(const av_mouse_report * r)
   w = window_at(fx, fy, &wx, &wy);
   if (!w)
     return;
+  fprintf(stderr, "termwindow: button %d in %s at %d,%d\n", r->button,
+          w->name, wx, wy);
   if (picture_of(w) && aim_kbd)
     {
       aim_kbd = 0;
@@ -2453,6 +2456,75 @@ static void log_layout(void)
     }
 }
 
+/* The session log also gets the ship's state when it changes and, every
+ * SNAPSHOT_S seconds, the text on the screen. */
+#define SNAPSHOT_S 30.0
+
+static void log_state(void)
+{
+  static int last = -1;
+  static const char *names[] = { "free", "outfit", "alive", "explode",
+    "dead", "observe"
+  };
+  int st = me ? me->p_status : -1;
+
+  if (st == last)
+    return;
+  last = st;
+  if (st >= 0 && st < (int) (sizeof(names) / sizeof(names[0])))
+    fprintf(stderr, "termwindow: state %s\n", names[st]);
+  else
+    fprintf(stderr, "termwindow: state %d\n", st);
+}
+
+static void log_snapshot(void)
+{
+  static double last;
+  double now = av_now();
+  char line[4 * 512 + 1];
+
+  if (last != 0 && now - last < SNAPSHOT_S)
+    return;
+  last = now;
+  fprintf(stderr, "termwindow: snapshot %dx%d\n", scr_cols, scr_rows);
+  for (int r = 0; r < scr_rows; r++)
+    {
+      size_t o = 0, end = 0;
+
+      for (int c = 0; c < scr_cols && c < 512; c++)
+        {
+          uint32_t ch = ocells[(size_t) r * scr_cols + c].ch;
+
+          if (ch == 0)
+            ch = ' ';
+          if (ch < 0x80)
+            line[o++] = (char) ch;
+          else if (ch < 0x800)
+            {
+              line[o++] = (char) (0xc0 | ch >> 6);
+              line[o++] = (char) (0x80 | (ch & 0x3f));
+            }
+          else if (ch < 0x10000)
+            {
+              line[o++] = (char) (0xe0 | ch >> 12);
+              line[o++] = (char) (0x80 | (ch >> 6 & 0x3f));
+              line[o++] = (char) (0x80 | (ch & 0x3f));
+            }
+          else
+            {
+              line[o++] = (char) (0xf0 | ch >> 18);
+              line[o++] = (char) (0x80 | (ch >> 12 & 0x3f));
+              line[o++] = (char) (0x80 | (ch >> 6 & 0x3f));
+              line[o++] = (char) (0x80 | (ch & 0x3f));
+            }
+          if (ch != ' ')
+            end = o;
+        }
+      line[end] = 0;
+      fprintf(stderr, "| %s\n", line);
+    }
+}
+
 static void compose(void)
 {
   size_t fn, on;
@@ -2487,6 +2559,8 @@ static void compose(void)
       else
         draw_text_region(&regions[i]);
     }
+  log_state();
+  log_snapshot();
   term_overlay_submit(ocells, scr_cols, scr_rows);
   av_render_submit(frame, scr_cols * frame_sx, scr_rows * frame_sy, fstride);
 }
