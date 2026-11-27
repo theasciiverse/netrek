@@ -2708,12 +2708,38 @@ static void show_tail(void)
   if (fseek(capture, size - (long) n, SEEK_SET) != 0)
     return;
   n = fread(buf, 1, n, capture);
-  /* The last eight lines. */
-  for (i = n; i > 0; i--)
-    if (buf[i - 1] == '\n' && i != n && ++lines == 8)
-      break;
-  if (write(tty_fd, buf + i, n - i) < 0)
-    return;
+  /* The game's last eight lines, leaving out the backend's own log
+   * lines, screen snapshots and the defaults file's path. */
+  {
+    size_t start[8], len[8], end = n;
+    int k;
+
+    while (end > 0 && lines < 8)
+      {
+        size_t b = end;
+
+        if (buf[b - 1] == '\n')
+          b--;
+        while (b > 0 && buf[b - 1] != '\n')
+          b--;
+        if (b == 0 && size > (long) n)  /* a partial first line */
+          break;
+        if (strncmp(buf + b, "termwindow:", 11) != 0 &&
+            strncmp(buf + b, "| ", 2) != 0 && strncmp(buf + b, "|\n", 2) &&
+            strncmp(buf + b, "reading defaults file", 21) != 0 &&
+            end - b > 1)
+          {
+            start[lines] = b;
+            len[lines] = end - b;
+            lines++;
+          }
+        end = b;
+      }
+    for (k = lines - 1; k >= 0; k--)
+      if (write(tty_fd, buf + start[k], len[k]) < 0)
+        return;
+  }
+  (void) i;
 }
 
 static void term_end(void)
@@ -2742,8 +2768,13 @@ void W_Initialize(char *display_name)
   (void) display_name;
 
   /* The terminal keeps its own descriptor; stdout and stderr go to the
-   * log, where the game's many prints cannot spoil the screen. */
-  tty_fd = dup(STDOUT_FILENO);
+   * log, where the game's many prints cannot spoil the screen.  When
+   * stdout is already somewhere else, as when a launcher sends it to a
+   * log from the start, the terminal is the controlling one. */
+  if (isatty(STDOUT_FILENO))
+    tty_fd = dup(STDOUT_FILENO);
+  else
+    tty_fd = open("/dev/tty", O_RDWR | O_NOCTTY);
   if (tty_fd < 0)
     {
       perror("termwindow: dup");
