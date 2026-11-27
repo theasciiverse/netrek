@@ -127,8 +127,12 @@ whether to do that is David's call.
   team window are cut off at the bottom). 100x30 is comfortable, and
   from about 150x45 the player list and more messages fit beside the
   dashboard.
-- **Preview**: `asciiverse/netrek.cast`, Play here at 100x30: a cruiser
-  flying into a Romulan raid, then F2 through the picture modes.
+- **Preview**: `asciiverse/netrek.cast`, Play here at 100x30, 44
+  seconds: the team screen with its controls card, then a Romulan
+  cruiser flying out to meet a Klingon raid, a phaser hit, red alert,
+  and a kill traded for a death (at about 30 seconds a good still
+  frame). Recorded by a script playing through the mouse
+  (`av-build/tools`, not shipped) and cut with hub's `casttrim.py`.
 - **Test recording**: `asciiverse/tests/robot-game.rec`, a minute of a
   robot game for playback (`-F`) with no server.
 - **Build** (`asciiverse/build.sh`): the client with the term backend
