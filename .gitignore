@@ -16,3 +16,5 @@ config.log
 config.status
 null
 compile_commands.json
+av-build/
+configure~

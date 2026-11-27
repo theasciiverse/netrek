@@ -1,0 +1,64 @@
+#!/bin/sh
+# Builds Netrek for the Asciiverse catalog into av-build/netrek/:
+#   netrek          the menu (asciiverse/src/netrek-menu.c): Play here,
+#                   Host, Join, Server list
+#   netrek-client   the COW client with its terminal backend (term/)
+#   pixmaps/        the client's ship, planet and explosion pictures
+#   server/         the Vanilla server as installed (bin, lib, etc),
+#                   run by the menu with its state in the state folder
+#
+#   sh asciiverse/build.sh            with chafa when pkg-config finds it
+#   CHAFA=0 sh asciiverse/build.sh    without (chafa is LGPL-3.0-or-later)
+#
+# Needs: a C compiler, autoconf, automake, libtool, pkg-config, libpng,
+# gdbm (the server's player database).
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+build="$root/av-build"
+out="$build/netrek"
+jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+[ "$jobs" -gt 4 ] && jobs=4
+
+chafa=--with-chafa=auto
+[ "${CHAFA:-}" = 0 ] && chafa=--without-chafa
+
+rm -rf "$out"
+mkdir -p "$build" "$out"
+
+# The client, in a copy of the tree so the repository stays clean.
+echo "client..."
+rm -rf "$build/client"
+mkdir -p "$build/client"
+(cd "$root" && git ls-files -z | grep -zv '^server/' | xargs -0 tar cf - ) \
+  | (cd "$build/client" && tar xf -)
+cd "$build/client"
+sh autogen.sh >autogen.log 2>&1 || { tail -20 autogen.log; exit 1; }
+./configure --with-backend=term "$chafa" >configure.log 2>&1 \
+  || { tail -40 configure.log; exit 1; }
+make -j "$jobs" >make.log 2>&1 || { tail -40 make.log; exit 1; }
+cp netrek-client-cow "$out/netrek-client"
+cp -R pixmaps "$out/pixmaps"
+
+# The server, installed into a folder of its own; the menu points it at
+# the state folder through BINDIR, LIBDIR, SYSCONFDIR and LOCALSTATEDIR.
+echo "server..."
+rm -rf "$build/server" "$build/server-install"
+mkdir -p "$build/server"
+(cd "$root/server" && git ls-files -z | xargs -0 tar cf - ) \
+  | (cd "$build/server" && tar xf -)
+cd "$build/server"
+sh autogen.sh >autogen.log 2>&1 || { tail -20 autogen.log; exit 1; }
+./configure --prefix="$build/server-install" >configure.log 2>&1 \
+  || { tail -40 configure.log; exit 1; }
+make -j "$jobs" >make.log 2>&1 || { tail -40 make.log; exit 1; }
+make install >install.log 2>&1 || { tail -40 install.log; exit 1; }
+mkdir -p "$out/server"
+cp -R "$build/server-install/bin" "$build/server-install/lib" \
+      "$build/server-install/etc" "$out/server/"
+
+# The menu.
+echo "menu..."
+${CC:-cc} -O2 -Wall -Wno-format-truncation -o "$out/netrek" \
+  "$root/asciiverse/src/netrek-menu.c"
+
+echo "built: $out"
