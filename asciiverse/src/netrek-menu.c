@@ -606,6 +606,59 @@ static void stop_server(void)
   server_group = 0;
 }
 
+/* The message of the day on the team screen: how to fly in a terminal.
+ * Lines short enough for the tactical picture of a 100x30 terminal. */
+static const char motd_card[] =
+  "\n"
+  "  Right button   steer to the pointer\n"
+  "  Left, middle   torpedo, phaser at it\n"
+  "  Arrows < >     turn the aim marker\n"
+  "  Arrow ^        steer along the marker\n"
+  "  t  p           torpedo, phaser on it\n"
+  "  0 to 9  speed     s  shields\n"
+  "  h  all keys   F2  picture   ^Q  quit\n";
+
+/* The whole of a small file, or NULL. */
+static char *read_small(const char *path)
+{
+  FILE *f = fopen(path, "rb");
+  char *buf;
+  size_t n;
+
+  if (!f)
+    return NULL;
+  buf = malloc(65536);
+  if (!buf)
+    {
+      fclose(f);
+      return NULL;
+    }
+  n = fread(buf, 1, 65535, f);
+  buf[n] = 0;
+  fclose(f);
+  return buf;
+}
+
+/* Our card replaces the shipped sample motd, and itself when it changes;
+ * a motd of the player's own is left alone. */
+static void write_motd(const char *shipped_dir)
+{
+  char path[PATH_MAX], sample[PATH_MAX];
+  char *have, *orig;
+  int ours;
+
+  snprintf(path, sizeof(path), "%s/motd", srvetc);
+  snprintf(sample, sizeof(sample), "%s/motd", shipped_dir);
+  have = read_small(path);
+  orig = read_small(sample);
+  ours = !have || (orig && strcmp(have, orig) == 0) ||
+    strstr(have, "steer to the pointer") != NULL;
+  if (ours && (!have || strcmp(have, motd_card) != 0))
+    write_text(path, motd_card);
+  free(have);
+  free(orig);
+}
+
 /* Prepares etc/ for a game on this machine (lan 0) or the network. */
 static int prepare_server(int lan)
 {
@@ -618,6 +671,7 @@ static int prepare_server(int lan)
       return -1;
     }
   copy_missing_tree(shipped, srvetc);
+  write_motd(shipped);
   /* Pre-T entertainment: robots until there are enough humans, and a
    * human on this machine is not taken for one (server/README.md). */
   sysdef_set("PRET", "1");

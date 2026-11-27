@@ -106,6 +106,9 @@ whether to do that is David's call.
   - **Host**: the same game, open to the local network on port 2592,
     with this machine's addresses on screen for friends.
   - **Join**: a server by name or address (`host` or `host:port`).
+  - The server we start shows a card of the terminal's controls as its
+    message of the day, on the team screen, in place of the shipped
+    sample; a motd you have edited in the state folder stays yours.
   - **Server list**: COW's own metaserver list (`-m`), the public
     games. Nothing contacts a metaserver unless you choose this, and
     your own server is never listed on one.
