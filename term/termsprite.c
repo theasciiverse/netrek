@@ -201,6 +201,8 @@ static int load_sprite(const char *path, struct term_sprite *s,
   nviews = w > 0 ? h / w : 1;
   if (nviews < 1 || nviews * w != h)
     nviews = 1;
+  if (s->rgba)
+    term_sprite_forget(s->rgba, (size_t) s->width * s->height * s->nviews * 4);
   free(s->rgba);
   s->rgba = data;
   s->width = w;

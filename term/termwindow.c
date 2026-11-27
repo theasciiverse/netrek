@@ -826,8 +826,11 @@ static int nsprs;
 
 static int captures(const struct term_window *w)
 {
-  return w && w->type == TWIN_GRAPH && is_picture(w) &&
-    !getenv("NETREK_SMALL_SPRITES");
+  static int small = -1;
+
+  if (small < 0)
+    small = getenv("NETREK_SMALL_SPRITES") != NULL;
+  return !small && w && w->type == TWIN_GRAPH && is_picture(w);
 }
 
 static void spr_drop_window(const struct term_window *w)
@@ -2044,8 +2047,6 @@ static int last_layout_cols, last_layout_rows;
 
 static void layout(void)
 {
-  int resized;
-
   struct term_window *local = NULL, *map = NULL;
   struct term_window *dock[16], *lcol[16], *rcol[16], *missed[16];
   int ndock = 0, nl = 0, nr = 0, nmissed = 0, P, npics, i;
@@ -2053,7 +2054,7 @@ static void layout(void)
   struct column left, right, side;
   struct term_window *popups[MAX_WINDOWS];
   int npopups = 0;
-  int C = scr_cols, R = scr_rows, two;
+  int C = scr_cols, R = scr_rows, two, resized;
 
   nregions = 0;
   /* When the terminal changes size, windows put away for want of room
@@ -2518,8 +2519,6 @@ static int pic_row(const struct region *g, const struct term_window *w, int y)
   return (int) (((long) y * g->prows + w->height / 2) / w->height);
 }
 
-/* The frame round a picture and the borders of its mapped children, in
- * the line mask, whose cells are the whole region (frame included). */
 /* Interiors of stippled children, in the line mask's cells. */
 #define MAX_SHADES 16
 #define TILE_INK 0x505050
@@ -2528,12 +2527,15 @@ static struct {
 } shades[MAX_SHADES];
 static int nshades;
 
+/* The frame round a picture and the borders of its mapped children, in
+ * the line mask, whose cells are the whole region (frame included). */
 static void picture_lines(const struct region *g, struct term_window *w)
 {
-  nshades = 0;
   int framed = g->pcols < g->cols;
   uint32_t fink = ink(W_White);
   int fc = g->pcol - g->col, fr = g->prow - g->row;
+
+  nshades = 0;
 
   /* The alert colour.  X11 shows it on the border of the main window
    * round everything, which is hidden here, so the frames take it;
@@ -2575,9 +2577,7 @@ static void picture_lines(const struct region *g, struct term_window *w)
         c1 = g->cols - 1;
       if (r1 > g->rows - 1)
         r1 = g->rows - 1;
-      ln_box(c0, r0, c1, r1, c->tiled ? TILE_INK :
-             c->border_color == W_White ? ink(W_White)
-             : ink(c->border_color));
+      ln_box(c0, r0, c1, r1, c->tiled ? TILE_INK : ink(c->border_color));
       if (c->tiled && nshades < MAX_SHADES)
         {
           shades[nshades].c0 = c0 + 1;
@@ -2870,9 +2870,10 @@ static void draw_picture(const struct region *g, int fstride)
 /* ---- pixels of a docked graphics window --------------------------------- */
 
 /* The dashboard draws its gauges as pixels.  A docked graphics window's
- * canvas is shown in its cells as half blocks; where text sits, the
- * colour covering most of the cell becomes the text's background, as the
- * labels sit on the gauges in X11. */
+ * canvas is shown in its cells: shapes standing on a cell's floor (the
+ * gauge wedges) in eighth blocks, anything else in half blocks; where
+ * text sits, the colour covering most of the cell becomes the text's
+ * background, as the labels sit on the gauges in X11. */
 static uint32_t *gp_bg;
 static size_t gp_cap;
 static int gp_col, gp_row, gp_cols, gp_rows;
