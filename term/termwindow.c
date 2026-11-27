@@ -2760,18 +2760,30 @@ static void draw_picture(const struct region *g, int fstride)
   scale_into_frame(src, w->width, w->height, fx0, fy0, fw, fh, fstride);
   draw_sprites(g, w, fx0, fy0, fw, fh, fstride);
 
-  /* The keyboard aim marker: dots out from the ship. */
+  /* The keyboard aim marker: dots out from just past the (enlarged)
+   * shield, ending in a cross. */
   if (aim_kbd && is_named(w, "local") && in_game())
     {
       double a = aim_dir * 2.0 * M_PI / 256.0;
+      struct term_spr ship;
+      int r0, r1 = 150, ex = 0, ey = 0;
 
-      for (int rr = 24; rr <= AIM_RADIUS; rr += 6)
+      memset(&ship, 0, sizeof(ship));
+      ship.width = ship.height = 20;
+      r0 = (int) (11 * grow_for(&ship, (double) g->pcols / w->width)) + 6;
+      for (int rr = r0; rr <= r1; rr += 8)
         {
           int px = TWINSIDE / 2 + (int) lround(sin(a) * rr);
           int py = TWINSIDE / 2 - (int) lround(cos(a) * rr);
 
-          frame_plot(fx0 + px * fw / w->width, fy0 + py * fh / w->height,
-                     rr == AIM_RADIUS ? 0xffe03c : 0x9a8a40, fstride);
+          ex = fx0 + px * fw / w->width;
+          ey = fy0 + py * fh / w->height;
+          frame_plot(ex, ey, 0xb4a050, fstride);
+        }
+      for (int k = -2; k <= 2; k++)
+        {
+          frame_plot(ex + k, ey, 0xffe03c, fstride);
+          frame_plot(ex, ey + k, 0xffe03c, fstride);
         }
     }
   picture_lines(g, w);
