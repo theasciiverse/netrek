@@ -36,9 +36,15 @@ whether to do that is David's call.
   windows are pictures, side by side, shown in sextants (the default),
   Braille, half blocks or chafa; F2 cycles them. Text drawn into them
   (planet names, the message of the day, the ship's letters) is laid
-  over the picture as real terminal text. Text windows (the dashboard,
+  over the picture as real terminal text. As in X11, each picture is
+  framed, in the alert colour once it changes, and windows inside it
+  (the team boxes, the quit clock) have borders, drawn with box
+  characters that join the frame. The team colours are X11's
+  defaults: Federation yellow, Romulan red, Klingon green, Orion cyan.
+  Text windows (the dashboard,
   the warning line, messages, reviews, the player list) are terminal
   text in a dock under the pictures, two columns from 150 columns wide;
+  the dashboard's gauges are drawn in its cells in eighth blocks;
   other windows (help, options, planet and rank lists, the entry
   window) open as framed boxes over the pictures. The layout follows a
   resize.

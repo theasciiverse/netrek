@@ -98,11 +98,11 @@ const uint32_t term_palette[TERM_NCOLORS] = {
   0xffe03c,                     /* yellow */
   0x3cdcff,                     /* cyan */
   0x8c8c8c,                     /* grey */
-  0xff6464,                     /* Romulan */
-  0x7878ff,                     /* Klingon */
-  0x6496ff,                     /* Federation */
-  0xffa500,                     /* Orion */
-  0xc8c8c8,                     /* Independent */
+  0xff3c32,                     /* Romulan: red, as X11 resolves it */
+  0x3cdc46,                     /* Klingon: green */
+  0xffe03c,                     /* Federation: yellow */
+  0x3cdcff,                     /* Orion: cyan */
+  0x8c8c8c,                     /* Independent: grey */
 };
 
 /* Text is drawn a little softer than the pictures' pure colours. */
@@ -1174,6 +1174,7 @@ struct region {
   int inner_col, inner_row;     /* where the window's own cells start */
   int first;                    /* SCROLL: index of the first line shown;
                                    TEXT/GRAPH: first grid row shown */
+  int pcol, prow, pcols, prows; /* PICTURE: the picture inside its frame */
 };
 
 #define MAX_REGIONS 64
@@ -1222,8 +1223,17 @@ static struct term_window *window_at(double fx, double fy, int *wx, int *wy)
         continue;
       if (g->kind == REG_PICTURE)
         {
-          int px = (int) ((fx - g->col) * w->width / g->cols);
-          int py = (int) ((fy - g->row) * w->height / g->rows);
+          int px = (int) ((fx - g->pcol) * w->width / g->pcols);
+          int py = (int) ((fy - g->prow) * w->height / g->prows);
+
+          if (px < 0)
+            px = 0;
+          if (py < 0)
+            py = 0;
+          if (px >= w->width)
+            px = w->width - 1;
+          if (py >= w->height)
+            py = w->height - 1;
 
           /* A mapped child under it (team boxes, the info window). */
           for (int j = nwins - 1; j >= 0; j--)
@@ -1738,6 +1748,18 @@ static void add_region(struct term_window *w, int col, int row, int cols,
       g->inner_col = col + 1;
       g->inner_row = row + 1;
     }
+  /* A picture is framed, as X11 frames every window. */
+  g->pcol = col;
+  g->prow = row;
+  g->pcols = cols;
+  g->prows = rows;
+  if (kind == REG_PICTURE && cols > 4 && rows > 4)
+    {
+      g->pcol = col + 1;
+      g->prow = row + 1;
+      g->pcols = cols - 2;
+      g->prows = rows - 2;
+    }
 }
 
 struct column {
@@ -2055,9 +2077,6 @@ static const uint32_t *compose_picture(struct term_window *w)
 
               if (xx < 0 || xx >= w->width)
                 continue;
-              if (c->border > 0 && (x == 0 || y == 0 || x == c->width - 1 ||
-                                    y == c->height - 1))
-                v = rgb_of(c->border_color);
               compose_buf[(size_t) yy * w->width + xx] = v;
             }
         }
@@ -2134,6 +2153,7 @@ static void frame_plot(int x, int y, uint32_t c, int fstride)
  * info window) are placed first, as they are on top. */
 struct ptext {
   const struct term_item *t;
+  const struct term_window *win;
   int ax, ay, depth, paper_picture;
 };
 
@@ -2160,6 +2180,7 @@ static void collect_ptext(struct term_window *w, int ox, int oy, int depth)
         }
       p = &ptexts[nptexts++];
       p->t = &w->items[i];
+      p->win = w;
       p->ax = ox + w->items[i].x;
       p->ay = oy + w->items[i].y;
       p->depth = depth;
@@ -2171,20 +2192,163 @@ static void collect_ptext(struct term_window *w, int ox, int oy, int depth)
       collect_ptext(wins[j], ox + wins[j]->x, oy + wins[j]->y, depth + 1);
 }
 
+/* Children first, as they are on top; then window by window, line by
+ * line. */
 static int ptext_cmp(const void *a, const void *b)
 {
   const struct ptext *p = a, *q = b;
 
   if (p->depth != q->depth)
     return q->depth - p->depth;
+  if (p->win != q->win)
+    return p->win < q->win ? -1 : 1;
   if (p->ay != q->ay)
     return p->ay - q->ay;
   return p->ax - q->ax;
 }
 
+/* ---- frames ------------------------------------------------------------ */
+
+/* Box drawing for a picture's frame and its children's borders: each cell
+ * keeps which of its four sides a line leaves by, so that borders meet in
+ * proper corners and junctions. */
+enum { LN_UP = 1, LN_DOWN = 2, LN_LEFT = 4, LN_RIGHT = 8 };
+
+static unsigned char *lnmask;
+static uint32_t *lnink;
+static size_t ln_cap;
+static int ln_cols, ln_rows;
+
+static int ln_begin(int cols, int rows)
+{
+  size_t n = (size_t) cols * rows;
+
+  if (ln_cap < n)
+    {
+      free(lnmask);
+      free(lnink);
+      lnmask = malloc(n);
+      lnink = malloc(n * sizeof(uint32_t));
+      ln_cap = lnmask && lnink ? n : 0;
+      if (!ln_cap)
+        return 0;
+    }
+  memset(lnmask, 0, n);
+  ln_cols = cols;
+  ln_rows = rows;
+  return 1;
+}
+
+static void ln_mark(int c, int r, int bits, uint32_t c_ink)
+{
+  if (c < 0 || r < 0 || c >= ln_cols || r >= ln_rows)
+    return;
+  lnmask[r * ln_cols + c] |= (unsigned char) bits;
+  lnink[r * ln_cols + c] = c_ink;
+}
+
+/* A box whose lines run through cells c0..c1 and r0..r1 inclusive. */
+static void ln_box(int c0, int r0, int c1, int r1, uint32_t c_ink)
+{
+  if (c1 <= c0 || r1 <= r0)
+    return;
+  for (int c = c0; c <= c1; c++)
+    {
+      int h = (c > c0 ? LN_LEFT : 0) | (c < c1 ? LN_RIGHT : 0);
+
+      ln_mark(c, r0, h, c_ink);
+      ln_mark(c, r1, h, c_ink);
+    }
+  for (int r = r0; r <= r1; r++)
+    {
+      int v = (r > r0 ? LN_UP : 0) | (r < r1 ? LN_DOWN : 0);
+
+      ln_mark(c0, r, v, c_ink);
+      ln_mark(c1, r, v, c_ink);
+    }
+}
+
+static uint32_t ln_glyph(int m)
+{
+  static const uint32_t g[16] = {
+    0, 0x2502, 0x2502, 0x2502,          /* -, U, D, UD */
+    0x2500, 0x2518, 0x2510, 0x2524,     /* L, LU, LD, LUD */
+    0x2500, 0x2514, 0x250c, 0x251c,     /* R, RU, RD, RUD */
+    0x2500, 0x2534, 0x252c, 0x253c,     /* LR, LRU, LRD, LRUD */
+  };
+  return g[m & 15];
+}
+
+/* The cell column or row of a picture pixel position, inside the frame. */
+static int pic_col(const struct region *g, const struct term_window *w, int x)
+{
+  return (int) (((long) x * g->pcols + w->width / 2) / w->width);
+}
+
+static int pic_row(const struct region *g, const struct term_window *w, int y)
+{
+  return (int) (((long) y * g->prows + w->height / 2) / w->height);
+}
+
+/* The frame round a picture and the borders of its mapped children, in
+ * the line mask, whose cells are the whole region (frame included). */
+static void picture_lines(const struct region *g, struct term_window *w)
+{
+  int framed = g->pcols < g->cols;
+  uint32_t fink = ink(W_White);
+  int fc = g->pcol - g->col, fr = g->prow - g->row;
+
+  /* The alert colour.  X11 shows it on the border of the main window
+   * round everything, which is hidden here, so the frames take it;
+   * extraAlertBorder colours the tactical window's own border too. */
+  {
+    struct term_window *base = find_named("netrek");
+    int own = w->border_color;
+
+    if (own == W_Green || own == W_Yellow || own == W_Red)
+      fink = ink(own);
+    else if (base && (base->border_color == W_Green ||
+                      base->border_color == W_Yellow ||
+                      base->border_color == W_Red))
+      fink = ink(base->border_color);
+    else if (own >= 0)
+      fink = ink(own);
+  }
+  if (framed)
+    ln_box(0, 0, g->cols - 1, g->rows - 1, fink);
+  for (int i = 0; i < nwins; i++)
+    {
+      struct term_window *c = wins[i];
+      int c0, r0, c1, r1;
+
+      if (c->parent != w || !c->mapped || c->type != TWIN_GRAPH ||
+          c->border <= 0)
+        continue;
+      /* The border runs in the cells just outside the child, so that a
+       * child at the picture's edge shares the frame's line. */
+      c0 = fc + pic_col(g, w, c->x) - 1;
+      r0 = fr + pic_row(g, w, c->y) - 1;
+      c1 = fc + pic_col(g, w, c->x + c->width);
+      r1 = fr + pic_row(g, w, c->y + c->height);
+      if (c0 < 0)
+        c0 = 0;
+      if (r0 < 0)
+        r0 = 0;
+      if (c1 > g->cols - 1)
+        c1 = g->cols - 1;
+      if (r1 > g->rows - 1)
+        r1 = g->rows - 1;
+      ln_box(c0, r0, c1, r1, c->border_color == W_White ? ink(W_White)
+             : ink(c->border_color));
+    }
+}
+
 static void picture_text(const struct region *g, struct term_window *root)
 {
-  size_t need = (size_t) g->cols * g->rows;
+  size_t need = (size_t) g->pcols * g->prows;
+  const struct term_window *lastwin = NULL;
+  int lastay = 0, lastax = 0, lastrow = -1;
+  int fc = g->pcol - g->col, fr = g->prow - g->row;
 
   nptexts = 0;
   collect_ptext(root, 0, 0, 0);
@@ -2199,6 +2363,11 @@ static void picture_text(const struct region *g, struct term_window *root)
         return;
     }
   memset(occupied, 0, need);
+  /* Borders are not written over. */
+  for (int r = 0; r < g->prows; r++)
+    for (int c = 0; c < g->pcols; c++)
+      if (lnmask[(r + fr) * ln_cols + c + fc])
+        occupied[r * g->pcols + c] = 1;
   qsort(ptexts, (size_t) nptexts, sizeof(*ptexts), ptext_cmp);
 
   for (int i = 0; i < nptexts; i++)
@@ -2206,11 +2375,11 @@ static void picture_text(const struct region *g, struct term_window *root)
       const struct ptext *p = &ptexts[i];
       const struct term_item *t = p->t;
       int ay = p->ay + W_Textheight / 2;
-      int col = (int) ((long) p->ax * g->cols / root->width);
-      int row = (int) ((long) ay * g->rows / root->height);
+      int col = (int) ((long) p->ax * g->pcols / root->width);
+      int row = (int) ((long) ay * g->prows / root->height);
       int first = 0, last = t->len - 1, r, placed = -1;
 
-      if (ay < 0 || ay >= root->height || col >= g->cols)
+      if (ay < 0 || ay >= root->height || col >= g->pcols)
         continue;
       while (first <= last && t->text[first] == ' ')
         first++;
@@ -2218,7 +2387,19 @@ static void picture_text(const struct region *g, struct term_window *root)
         last--;
       if (first > last)
         continue;
-      for (r = row; r < g->rows && r <= row + 3 && placed < 0; r++)
+      /* Lines of text that follow each other (the same window, the same
+       * left edge, a line or two apart) go on rows that follow each
+       * other, as they read in X11; proportional rows would space them
+       * unevenly.  Text on the same line keeps one row.  Labels scattered
+       * over a picture (planet names) keep their proportional rows. */
+      if (p->win == lastwin && lastrow >= 0)
+        {
+          if (p->ay == lastay)
+            row = lastrow;
+          else if (p->ax == lastax && p->ay - lastay <= 2 * W_Textheight)
+            row = lastrow + 1;
+        }
+      for (r = row; r < g->prows && r <= row + 3 && placed < 0; r++)
         {
           int free_row = 1;
 
@@ -2226,7 +2407,7 @@ static void picture_text(const struct region *g, struct term_window *root)
             {
               int c = col + k;
 
-              if (c >= 0 && c < g->cols && occupied[r * g->cols + c])
+              if (c >= 0 && c < g->pcols && occupied[r * g->pcols + c])
                 free_row = 0;
             }
           if (free_row)
@@ -2234,16 +2415,23 @@ static void picture_text(const struct region *g, struct term_window *root)
         }
       if (placed < 0)
         continue;
+      if (p->ay != lastay || p->win != lastwin)
+        {
+          lastwin = p->win;
+          lastay = p->ay;
+          lastax = p->ax;
+          lastrow = placed;
+        }
       for (int k = first; k <= last; k++)
         {
           int c = col + k;
 
-          if (c < 0 || c >= g->cols)
+          if (c < 0 || c >= g->pcols)
             continue;
-          occupied[placed * g->cols + c] = 1;
+          occupied[placed * g->pcols + c] = 1;
           if (t->text[k] == ' ' && p->paper_picture)
             continue;
-          ocell_put(g->col + c, g->row + placed,
+          ocell_put(g->pcol + c, g->prow + placed,
                     (unsigned char) t->text[k], ink(t->color),
                     p->paper_picture ? TERM_PAPER_PICTURE : 0x000000);
         }
@@ -2254,29 +2442,12 @@ static void draw_picture(const struct region *g, int fstride)
 {
   struct term_window *w = g->win;
   const uint32_t *src = compose_picture(w);
-  int fx0 = g->col * frame_sx, fy0 = g->row * frame_sy;
-  int fw = g->cols * frame_sx, fh = g->rows * frame_sy;
+  int fx0 = g->pcol * frame_sx, fy0 = g->prow * frame_sy;
+  int fw = g->pcols * frame_sx, fh = g->prows * frame_sy;
 
-  if (!src)
+  if (!src || !ln_begin(g->cols, g->rows))
     return;
   scale_into_frame(src, w->width, w->height, fx0, fy0, fw, fh, fstride);
-
-  /* The alert colour, which X11 shows as the window border. */
-  if (w->border_color != W_White && w->border_color >= 0)
-    {
-      uint32_t c = rgb_of(w->border_color);
-
-      for (int x = 0; x < fw; x++)
-        {
-          frame_plot(fx0 + x, fy0, c, fstride);
-          frame_plot(fx0 + x, fy0 + fh - 1, c, fstride);
-        }
-      for (int y = 0; y < fh; y++)
-        {
-          frame_plot(fx0, fy0 + y, c, fstride);
-          frame_plot(fx0 + fw - 1, fy0 + y, c, fstride);
-        }
-    }
 
   /* The keyboard aim marker: dots out from the ship. */
   if (aim_kbd && is_named(w, "local") && in_game())
@@ -2292,7 +2463,141 @@ static void draw_picture(const struct region *g, int fstride)
                      rr == AIM_RADIUS ? 0xffe03c : 0x9a8a40, fstride);
         }
     }
+  picture_lines(g, w);
   picture_text(g, w);
+  for (int r = 0; r < g->rows; r++)
+    for (int c = 0; c < g->cols; c++)
+      {
+        int m = lnmask[r * ln_cols + c];
+
+        if (m)
+          ocell_put(g->col + c, g->row + r, ln_glyph(m),
+                    lnink[r * ln_cols + c], 0x000000);
+      }
+}
+
+/* ---- pixels of a docked graphics window --------------------------------- */
+
+/* The dashboard draws its gauges as pixels.  A docked graphics window's
+ * canvas is shown in its cells as half blocks; where text sits, the
+ * colour covering most of the cell becomes the text's background, as the
+ * labels sit on the gauges in X11. */
+static uint32_t *gp_bg;
+static size_t gp_cap;
+static int gp_col, gp_row, gp_cols, gp_rows;
+
+/* When at least half of a pixel rectangle is lit, its commonest colour;
+ * otherwise 0. */
+static uint32_t cover(const struct term_window *w, int x0, int y0, int x1,
+                      int y1)
+{
+  uint32_t col[4] = { 0 };
+  int cnt[4] = { 0 }, n = 0, lit = 0, best = -1;
+
+  if (x1 > w->width)
+    x1 = w->width;
+  if (y1 > w->height)
+    y1 = w->height;
+  for (int y = y0; y < y1; y++)
+    for (int x = x0; x < x1; x++)
+      {
+        uint32_t v = w->px[(size_t) y * w->width + x];
+        int k;
+
+        n++;
+        if (!v)
+          continue;
+        lit++;
+        for (k = 0; k < 4 && cnt[k] && col[k] != v; k++)
+          ;
+        if (k == 4)
+          continue;
+        col[k] = v;
+        cnt[k]++;
+      }
+  for (int k = 0; k < 4; k++)
+    if (cnt[k] && (best < 0 || cnt[k] > cnt[best]))
+      best = k;
+  if (best < 0 || n == 0 || lit * 2 < n)
+    return 0;
+  return col[best];
+}
+
+static void graph_pixels(struct term_window *w, int c0, int r0, int cols,
+                         int rows)
+{
+  size_t n;
+
+  gp_cols = 0;
+  if (w->type != TWIN_GRAPH || !w->px || w->rows <= 0)
+    return;
+  if (cols > w->cols)
+    cols = w->cols;
+  if (rows > w->rows)
+    rows = w->rows;
+  n = (size_t) (cols > 0 ? cols : 1) * (rows > 0 ? rows : 1);
+  if (gp_cap < n)
+    {
+      free(gp_bg);
+      gp_bg = malloc(n * sizeof(uint32_t));
+      gp_cap = gp_bg ? n : 0;
+      if (!gp_bg)
+        return;
+    }
+  gp_col = c0;
+  gp_row = r0;
+  gp_cols = cols;
+  gp_rows = rows;
+  for (int r = 0; r < rows; r++)
+    {
+      int y0 = (int) ((long) r * w->height / w->rows);
+      int y1 = (int) ((long) (r + 1) * w->height / w->rows);
+      int ym = (y0 + y1) / 2;
+
+      for (int c = 0; c < cols; c++)
+        {
+          int x0 = c * W_Textwidth, x1 = x0 + W_Textwidth;
+          uint32_t top = cover(w, x0, y0, x1, ym);
+          uint32_t bot = cover(w, x0, ym, x1, y1);
+          int k = 0;
+
+          gp_bg[r * cols + c] = cover(w, x0, y0, x1, y1);
+          /* Rows filled from the bottom of the cell up, as the gauges
+           * are: shown in eighths, so that a wedge keeps its slope. */
+          while (k < y1 - y0 && cover(w, x0, y1 - 1 - k, x1, y1 - k))
+            k++;
+          if (k > 0 && k < y1 - y0 &&
+              !cover(w, x0, y0, x1, y1 - k))
+            {
+              int e = (k * 8 + (y1 - y0) / 2) / (y1 - y0);
+              uint32_t fill = cover(w, x0, y1 - k, x1, y1);
+
+              if (e < 1)
+                e = 1;
+              if (e >= 8)
+                ocell_put(c0 + c, r0 + r, ' ', 0xffffff, fill);
+              else
+                ocell_put(c0 + c, r0 + r, 0x2580 + e, fill, 0x000000);
+            }
+          else if (top && top == bot)
+            ocell_put(c0 + c, r0 + r, ' ', 0xffffff, top);
+          else if (top)
+            ocell_put(c0 + c, r0 + r, 0x2580, top, bot);
+          else if (bot)
+            ocell_put(c0 + c, r0 + r, 0x2584, bot, 0x000000);
+        }
+    }
+}
+
+/* The background under text at a screen cell. */
+static uint32_t text_paper(int sc, int sr, uint32_t paper)
+{
+  int c = sc - gp_col, r = sr - gp_row;
+
+  if (gp_cols <= 0 || c < 0 || r < 0 || c >= gp_cols || r >= gp_rows ||
+      !gp_bg[r * gp_cols + c])
+    return paper;
+  return gp_bg[r * gp_cols + c];
 }
 
 /* The cells of a graphics or text window's grid, and of its children. */
@@ -2314,10 +2619,12 @@ static void grid_text(const struct region *g, struct term_window *w,
         {
           const struct term_cell *k = &w->cells[r * w->cols + c];
           int sc = col0 + c;
-          uint32_t bgc = k->bg == TERM_NOBG ? paper : term_palette[k->bg];
+          uint32_t bgc;
 
           if (sc >= cmax)
             break;
+          bgc = k->bg == TERM_NOBG ? text_paper(sc, sr, paper)
+            : term_palette[k->bg];
           if (!k->ch && k->bg == TERM_NOBG)
             continue;
           ocell_put(sc, sr, k->ch ? k->ch : ' ', ink(k->fg), bgc);
@@ -2429,7 +2736,9 @@ static void draw_text_region(struct region *g)
       break;
     default:
       g->first = 0;
+      graph_pixels(w, c0, r0, cols, rows);
       grid_text(g, w, c0, r0, 0, paper);
+      gp_cols = 0;
       break;
     }
 }
