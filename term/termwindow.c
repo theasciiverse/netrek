@@ -3046,6 +3046,28 @@ static void grid_text(const struct region *g, struct term_window *w,
     }
 }
 
+/* A popup's title: the window's name as a player would say it. */
+static const char *popup_title(const char *name)
+{
+  static const char *const titles[][2] = {
+    {"help", " Keys "}, {"option", " Options "}, {"planet", " Planets "},
+    {"rank", " Ranks "}, {"player", " Players "}, {"war", " War "},
+    {"info", " Info "}, {"stats", " Status "}, {"netstat", " Network "},
+    {"pingStats", " Ping "}, {"lagMeter", " Lag "}, {"UDP", " UDP "},
+    {"macrow", " Macros "}, {"DocWin", " Documentation "},
+    {"xtrekrcWin", " netrekrc "}, {"sound", " Sound "},
+    {"review_all", " Messages to all "}, {"review_team", " Team messages "},
+    {"review_your", " Your messages "}, {"review_kill", " Kills "},
+    {"review_phaser", " Phasers "}, {"review", " Messages "},
+    {"tools", " Tools "}, {"count", " Count "},
+  };
+
+  for (size_t i = 0; i < sizeof(titles) / sizeof(titles[0]); i++)
+    if (strcmp(name, titles[i][0]) == 0)
+      return titles[i][1];
+  return name;
+}
+
 static void draw_text_region(struct region *g)
 {
   struct term_window *w = g->win;
@@ -3082,12 +3104,16 @@ static void draw_text_region(struct region *g)
               ch = 0x2502;
             ocell_put(g->col + c, g->row + r, ch, frame_ink, paper);
           }
-      titlelen = (int) strlen(w->name);
-      if (titlelen > g->cols - 4)
-        titlelen = g->cols - 4;
-      for (int k = 0; k < titlelen; k++)
-        ocell_put(g->col + 2 + k, g->row, (unsigned char) w->name[k],
-                  0xc8d2e6, paper);
+      {
+        const char *title = popup_title(w->name);
+
+        titlelen = (int) strlen(title);
+        if (titlelen > g->cols - 4)
+          titlelen = g->cols - 4;
+        for (int k = 0; k < titlelen; k++)
+          ocell_put(g->col + 2 + k, g->row, (unsigned char) title[k],
+                    0xc8d2e6, paper);
+      }
     }
   else
     {
