@@ -1,3 +1,88 @@
+# Netrek for Asciiverse
+
+This repo is Asciiverse's home for **Netrek** (`netrek`), the team space
+battle game (1988 on, from Chris Guthrie's 1986 Xtrek): sixteen players in
+four teams fight over forty planets in real time. Set up 2026-11-27 for
+David; the job is `ASSIGNMENTS-2026-11-27-netrek.md` beside the games
+folder. Everything from "Netrek Client COW" down is upstream's own file,
+kept unchanged.
+
+**Which rules apply.** Upstream's "How the maintainer works" section is
+James Cameron's workflow for his own repo (commit on `master`, no push,
+his sign-off). It does not apply here: in this repo we commit as David on
+our branch `asciiverse` with the Co-Authored-By line, and push. It applies
+again only to a patch written to be offered upstream (see Upstream below).
+Upstream's "Project rules" do apply here: never change the network
+protocol, treat every packet as hostile, keep X11 and SDL2 building.
+
+## What is in the repo
+
+- The client: Netrek Client COW, github.com/quozl/netrek-client-cow
+  (remote `upstream`), full history, 3.3.4 the newest tag. C, a ~50
+  function window layer (`Wlib.h`) with backends for X11, SDL2 and Win32.
+- `server/`: the Vanilla Netrek server, github.com/quozl/netrek-server
+  (remote `server`), added as a git subtree with full history, 2.20.0 the
+  newest tag. Pull later upstream work with
+  `git subtree pull --prefix=server server master`.
+- Licence of both: the Guthrie 1986, Smith and Silvey 1989 permission
+  notice (`copyright.h`, `server/include/copyright.h`), MIT-style.
+  Rights are settled; nothing written later restates them.
+
+## The plan
+
+1. **A terminal backend for Wlib** (`term/`, `./configure
+   --with-backend=term`), beside x11/ and sdl2/. Game code stays as it is;
+   only the window layer is new. Model it on the SDL2 backend
+   (`sdl2-theory-of-operation.md`): every window is an off-screen canvas,
+   `W_Flush` composes them.
+   - The tactical and galactic windows (500x500 each, lines, circles,
+     bitmaps) are pictures: drawn into RGB canvases and shown with the
+     Asciiverse picture modes (half blocks, sextants, Braille, chafa),
+     the shared frontend in Aftershock's `src/av_*.c`
+     (github.com/theasciiverse/aftershock; render thread, terminal setup,
+     key decoding, pointer, pad).
+   - Text windows (messages, player list, planet list, dashboard, help,
+     options, menus) are real terminal text, laid out around the two
+     pictures, not pixels.
+   - Mouse: Netrek aims with the pointer (left fires torpedoes, middle
+     phasers, right steers). Terminal mouse via SGR any-event tracking
+     (Aftershock's `av_pointer.c`), mapped from cells to the picture's
+     pixels. A keyboard way to aim (turn a heading with keys, fire along
+     it) so it plays without a mouse too.
+   - Layout follows a resize; a true `min_terminal` measured, not guessed.
+2. **Play alone out of the box.** A launcher (the `netrek` binary av
+   starts) that runs the bundled server on localhost with its state in
+   `$XDG_STATE_HOME/netrek` (sysdef `PRET=1`, `IS_ROBOT_BY_HOST=0`, see
+   `server/README.md` "Playing against robots": seven robots within half
+   a minute), connects the client to it, and stops the server when the
+   client quits. Plus: host a game for the LAN, join a server by name,
+   and the public list from the metaserver (COW's `parsemeta.c`).
+3. Asciiverse packaging as for every title: state folder, data beside the
+   binary, session logging (raw input, state changes, periodic snapshot),
+   sound if the terminal build can keep COW's (off in tests), a 100x30
+   `.cast` preview of a robot game, catalog `.toml` and `.md` in hub.
+   Linux and macOS (the server needs SysV shared memory and fork);
+   Windows can be client-only, joining servers, if that builds.
+
+## Upstream
+
+The terminal backend is a new Wlib port and James Cameron keeps COW
+active (releases this month, his own CLAUDE.md), so write it so it could
+be offered upstream: his style (`STYLE` in server/, the existing
+backends), `manifest` entries, no protocol change, no warnings on Ubuntu
+24.04. Keep what is only ours (launcher, av packaging) outside the Wlib
+port. Whether and when to offer it is David's call; never contact anyone.
+
+## Testing
+
+Builds under `systemd-run --user --scope -p MemoryMax=4G`, `-j4`. Tests
+run in a pty sized with `stty` inside `script`, with a scratch `HOME` and
+`XDG_STATE_HOME`, sound off. Live play only against our own local server
+(never the public servers). Playback of a recording (`-F game.rec`)
+exercises drawing with no server at all.
+
+---
+
 # CLAUDE.md — Netrek Client COW
 
 Guidance for AI assistants working with the maintainer on this repository:
