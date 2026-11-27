@@ -705,7 +705,47 @@ static int start_server(int lan)
 /* ------------------------------------------------------------------ */
 /* the client */
 
-static int run_client(char *const extra[])
+/* The client's options for one session: the player's netrekrc, then the
+ * name to fly under and, on our own server, its password.  (The client's
+ * -C and -A options are cleared again in cowmain(), so they cannot be
+ * used.)  Readable only by the player, and removed when the client ends. */
+static int write_session_rc(const char *rc, int with_pass)
+{
+  char path[PATH_MAX], buf[4096];
+  FILE *in, *out;
+  size_t got;
+  int fd;
+
+  unlink(rc);
+  fd = open(rc, O_WRONLY | O_CREAT | O_EXCL, 0600);
+  if (fd < 0 || !(out = fdopen(fd, "w")))
+    {
+      if (fd >= 0)
+        close(fd);
+      return -1;
+    }
+  snprintf(path, sizeof(path), "%s/netrekrc", statedir);
+  in = fopen(path, "r");
+  if (in)
+    {
+      while ((got = fread(buf, 1, sizeof(buf), in)) > 0)
+        fwrite(buf, 1, got, out);
+      fclose(in);
+    }
+  fprintf(out, "\n# Added by the netrek menu for this session.\n");
+  /* The login is shown to everyone beside the name; without one the
+   * client sends the account name on this machine. */
+  if (login_name[0])
+    fprintf(out, "name: %s\nlogin: %s\n", login_name, login_name);
+  else
+    fprintf(out, "login: player\n");
+  if (with_pass && login_pass[0])
+    fprintf(out, "password: %s\n", login_pass);
+  return fclose(out) == 0 ? 0 : -1;
+}
+
+/* with_pass: log in with the password made for our own server. */
+static int run_client(char *const extra[], int with_pass)
 {
   char client[PATH_MAX], rc[PATH_MAX], log[PATH_MAX];
   char *argv[24];
@@ -713,8 +753,10 @@ static int run_client(char *const extra[])
   pid_t pid;
 
   snprintf(client, sizeof(client), "%s/netrek-client", exedir);
-  snprintf(rc, sizeof(rc), "%s/netrekrc", statedir);
+  snprintf(rc, sizeof(rc), "%s/session.rc", statedir);
   snprintf(log, sizeof(log), "%s/client-%s.log", logdir, stamp);
+  if (write_session_rc(rc, with_pass) < 0)
+    snprintf(rc, sizeof(rc), "%s/netrekrc", statedir);
   argv[n++] = "netrek-client";
   argv[n++] = "-r";
   argv[n++] = rc;
@@ -722,8 +764,7 @@ static int run_client(char *const extra[])
     argv[n++] = extra[i];
   argv[n] = NULL;
   for (int i = 0; i < n; i++)
-    if (strcmp(argv[i], "-A") != 0 && (i == 0 || strcmp(argv[i - 1], "-A")))
-      logmsg("client arg: %s", argv[i]);
+    logmsg("client arg: %s", argv[i]);
 
   raw_mode(0);
   pid = fork();
@@ -746,6 +787,8 @@ static int run_client(char *const extra[])
     ;
   signal(SIGINT, SIG_DFL);
   logmsg("client ended, status %d", status);
+  snprintf(rc, sizeof(rc), "%s/session.rc", statedir);
+  unlink(rc);
   return status;
 }
 
@@ -841,12 +884,8 @@ static int play_local(int lan)
   args[n++] = "127.0.0.1";
   args[n++] = "--port";
   args[n++] = "2592";
-  args[n++] = "-C";
-  args[n++] = login_name;
-  args[n++] = "-A";
-  args[n++] = login_pass;
   args[n] = NULL;
-  run_client(args);
+  run_client(args, 1);
   stop_server();
   raw_mode(1);
   return 0;
@@ -888,7 +927,7 @@ static int join(const char *given)
   args[n++] = port;
   args[n] = NULL;
   logmsg("join %s port %s", host, port);
-  run_client(args);
+  run_client(args, 0);
   raw_mode(1);
   return 0;
 }
@@ -898,7 +937,7 @@ static int server_list(void)
   char *args[] = { "-m", NULL };
 
   logmsg("server list");
-  run_client(args);
+  run_client(args, 0);
   raw_mode(1);
   return 0;
 }
@@ -907,7 +946,11 @@ static int server_list(void)
 
 static void on_exit_cleanup(void)
 {
+  char rc[PATH_MAX];
+
   stop_server();
+  snprintf(rc, sizeof(rc), "%s/session.rc", statedir);
+  unlink(rc);
   raw_mode(0);
 }
 
