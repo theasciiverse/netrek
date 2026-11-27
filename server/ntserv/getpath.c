@@ -54,6 +54,28 @@ struct getpath_directories *getpath_getenv()
   return &g;
 }
 
+/* The directories as getpath() uses them: from the environment when it
+   names them, else as configured.  For code that would otherwise use the
+   compiled-in LIBDIR, SYSCONFDIR and LOCALSTATEDIR, so that a server
+   installed in one place can run from another. */
+char *getpath_libdir(void) { return getpath_getenv()->libdir; }
+char *getpath_sysconfdir(void) { return getpath_getenv()->sysconfdir; }
+char *getpath_localstatedir(void) { return getpath_getenv()->localstatedir; }
+
+/* "dir/name", allocated, for the few names built on the fly */
+char *getpath_join(const char *dir, const char *name)
+{
+  size_t n = strlen(dir) + strlen(name) + 2;
+  char *s = malloc(n);
+
+  if (s == NULL) {
+    fprintf(stderr, "getpath_join: out of memory\n");
+    exit(1);
+  }
+  snprintf(s, n, "%s/%s", dir, name);
+  return s;
+}
+
 void getpath()
 {
   struct getpath_directories *g = getpath_getenv();

@@ -19,7 +19,7 @@ void blog_file(char *class, char *file)
   char blog[256];
 
   if (!blogging) return;
-  snprintf(blog, 256-1, "%s/blog-file", LIBDIR);
+  snprintf(blog, 256-1, "%s/blog-file", getpath_libdir());
 
   if (fork() == 0) {
     alarm_prevent_inheritance();

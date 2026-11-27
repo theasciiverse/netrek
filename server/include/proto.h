@@ -107,6 +107,10 @@ void getname(void);
 
 /* getpath.c */
 void getpath(void);
+char *getpath_libdir(void);
+char *getpath_sysconfdir(void);
+char *getpath_localstatedir(void);
+char *getpath_join(const char *dir, const char *name);
 void setpath(void);
 
 /* getship.c */

@@ -178,8 +178,8 @@ int main (int argc, char *argv[])
   if (argc == 3 && !strcmp(argv[2], "debug")) debug++;
 
   /* wander off to the place where we live */
-  if (chdir (LIBDIR) != 0) {
-    perror (LIBDIR);
+  if (chdir (getpath_libdir()) != 0) {
+    perror (getpath_libdir());
     exit(1);
   }
 

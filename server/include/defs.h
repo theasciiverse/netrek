@@ -292,8 +292,8 @@ because they have initialisation of variables dependent on UPDATE. */
 #define N_CAMBOT	"cambot"
 #define N_CAMBOT_OUT	"cambot.pkt"
 
-#define N_NETREKDPID    LOCALSTATEDIR"/netrekd.pid"
-#define N_PORTS         SYSCONFDIR"/ports"
+#define N_NETREKDPID    getpath_join(getpath_localstatedir(), "netrekd.pid")
+#define N_PORTS         getpath_join(getpath_sysconfdir(), "ports")
 
 /* Other stuff that Ed added */
 

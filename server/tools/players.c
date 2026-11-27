@@ -10,6 +10,7 @@
 #include "defs.h"
 #include "struct.h"
 #include "data.h"
+#include "proto.h"
 #include "ltd_stats.h"
 #include "util.h"
 
@@ -184,7 +185,7 @@ int main(int argc, char **argv)
 static char *comment_get() {
 #define MAXPATH 256
   char name[MAXPATH];
-  snprintf(name, MAXPATH, "%s/%s", SYSCONFDIR, "comment");
+  snprintf(name, MAXPATH, "%s/%s", getpath_sysconfdir(), "comment");
   FILE *file = fopen(name, "r");
   if (file == NULL) return NULL;
   static char text[80];

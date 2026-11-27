@@ -15,12 +15,12 @@
 #ifdef CHECK_ENV
 #define ROBODIR(RFILE) ( strdup(strcat(strcpy(robofile, Robodir), RFILE)))
 #else
-#define ROBODIR(RFILE) (LIBDIR "/" N_ROBODIR RFILE)
+#define ROBODIR(RFILE) (getpath_join(getpath_libdir(), N_ROBODIR RFILE))
 #endif
 #ifdef CHECK_ENV
 #define ROBOCONFDIR(RFILE) (strdup(strcat(strcpy(robofile, Robodir), RFILE)))
 #else
-#define ROBOCONFDIR(RFILE) (SYSCONFDIR "/" N_ROBODIR RFILE)
+#define ROBOCONFDIR(RFILE) (getpath_join(getpath_sysconfdir(), N_ROBODIR RFILE))
 #endif
 
 #define RCMD            ""

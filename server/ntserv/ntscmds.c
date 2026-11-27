@@ -800,7 +800,7 @@ void do_display_ignores(char *comm, struct message *mess, int who, int igntype)
 
     p = &players[whofrom];
 
-    snprintf(dirname, FNAMESIZE, "%s/ip/ignore/by-ip", LOCALSTATEDIR);
+    snprintf(dirname, FNAMESIZE, "%s/ip/ignore/by-ip", getpath_localstatedir());
 
     if (!(dir = opendir(dirname))) {
         pmessage(whofrom, MINDIV, addr,
@@ -1424,7 +1424,7 @@ static void toolf(char *cmd, const char *fmt, ...) {
   va_list args;
 
   va_start(args, fmt);
-  sprintf(buf, "%s/tools/admin/%s ", LIBDIR, cmd);
+  sprintf(buf, "%s/tools/admin/%s ", getpath_libdir(), cmd);
   vsprintf(buf+strlen(buf), fmt, args);
   va_end(args);
   if (system(buf) == -1)
@@ -1652,7 +1652,7 @@ void do_register(char *comm, struct message *mess)
 static char *ltd_stats_url_prefix() {
 #define MAXPATH 256
   char name[MAXPATH];
-  snprintf(name, MAXPATH, "%s/%s", SYSCONFDIR, "ltd-stats-url-prefix");
+  snprintf(name, MAXPATH, "%s/%s", getpath_sysconfdir(), "ltd-stats-url-prefix");
   FILE *file = fopen(name, "r");
   if (file == NULL) return NULL;
   static char text[80];
@@ -1688,7 +1688,7 @@ void do_ltd_query(char *comm, struct message *mess, int who)
 
   /* invent a file name for the stats dump request output */
   ticks = ltd_ticks(me, LTD_TOTAL);
-  snprintf(name, 256-1, "%s/www/stats/%08x.%08x.html", LOCALSTATEDIR,
+  snprintf(name, 256-1, "%s/www/stats/%08x.%08x.html", getpath_localstatedir(),
            me->p_pos, ticks);
 
   /* in a new process create the file and exit */

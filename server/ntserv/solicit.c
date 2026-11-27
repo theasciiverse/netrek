@@ -16,6 +16,7 @@
 #include "defs.h"
 #include "struct.h"
 #include "data.h"
+#include "proto.h"
 #include "solicit.h"
 #include "config.h"
 #include "util.h"
@@ -141,14 +142,15 @@ static void initialise()
   for (i=0; i<MAXMETASERVERS; i++) metaservers[i].sock = -1;
 
   /* open the metaserver list file */
-  file = fopen(SYSCONFDIR"/metaservers", "r");
-  if (file == NULL) file = fopen(SYSCONFDIR"/.metaservers", "r");
+  file = fopen(getpath_join(getpath_sysconfdir(), "metaservers"), "r");
+  if (file == NULL)
+    file = fopen(getpath_join(getpath_sysconfdir(), ".metaservers"), "r");
   if (file == NULL) {
     ERROR(1,("solicit: No metaservers file found.\n"));
     initialised++;
     return;
   }
-  stat(SYSCONFDIR"/metaservers", &oldstat);
+  stat(getpath_join(getpath_sysconfdir(), "metaservers"), &oldstat);
 
   /* read the metaserver list file */
   for (i=0; i<MAXMETASERVERS; i++) {
@@ -251,10 +253,10 @@ static void recheck()
 {
   struct stat newstat;
 
-  if (stat(SYSCONFDIR"/metaservers", &newstat) == 0) {
+  if (stat(getpath_join(getpath_sysconfdir(), "metaservers"), &newstat) == 0) {
     if (newstat.st_ino != oldstat.st_ino ||
         newstat.st_mtime != oldstat.st_mtime) {
-      ERROR(1,("solicit: reloading %s\n", SYSCONFDIR"/metaservers"));
+      ERROR(1,("solicit: reloading %s/metaservers\n", getpath_sysconfdir()));
       reload();
     }
   }

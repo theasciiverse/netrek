@@ -15,6 +15,7 @@
 #include "defs.h"
 #include "struct.h"
 #include "data.h"
+#include "proto.h"
 #include "alarm.h"
 #include "ip.h"
 
@@ -258,13 +259,13 @@ static char name[256];
 
 static char *name_etc(char *prefix, char *ip)
 {
-  snprintf(name, 255, "%s/ip/%s/%s", SYSCONFDIR, prefix, ip);
+  snprintf(name, 255, "%s/ip/%s/%s", getpath_sysconfdir(), prefix, ip);
   return name;
 }
 
 static char *name_var(char *prefix, char *ip)
 {
-  snprintf(name, 255, "%s/ip/%s/%s", LOCALSTATEDIR, prefix, ip);
+  snprintf(name, 255, "%s/ip/%s/%s", getpath_localstatedir(), prefix, ip);
   return name;
 }
 
@@ -353,7 +354,7 @@ void ip_ignore_multi_clear(char *ip) {
 
 static char *ip_ignore_ip_name(char *us, char *them) {
   snprintf(name, 255, "%s/ip/%s/%s-%s", 
-           LOCALSTATEDIR, "ignore/by-ip", us, them);
+           getpath_localstatedir(), "ignore/by-ip", us, them);
   return name;
 }
 
