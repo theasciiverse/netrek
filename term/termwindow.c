@@ -2114,6 +2114,12 @@ static void layout(void)
   if (two)
     {
       left.cols = C / 2;
+      /* The dashboard keeps its whole width (its clock is at the right
+       * end) while the messages and player list keep a useful column. */
+      for (i = 0; i < ndock; i++)
+        if (dock_index(dock[i]) == 0 && dock[i]->cols > left.cols &&
+            C - dock[i]->cols - 1 >= 60)
+          left.cols = dock[i]->cols;
       right.col = left.cols + 1;
       right.cols = C - left.cols - 1;
     }
