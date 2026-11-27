@@ -2633,6 +2633,24 @@ static void picture_text(const struct region *g, struct term_window *root)
           if (free_row)
             placed = r;
         }
+      /* No free row near: its own row, cut short at what is in the way
+       * (a team name a little wider than its box at a small size). */
+      if (placed < 0 && row < g->prows)
+        {
+          int k;
+
+          for (k = first; k <= last; k++)
+            {
+              int c = col + k;
+
+              if (c >= 0 && c < g->pcols && occupied[row * g->pcols + c])
+                break;
+            }
+          if (k == first)
+            continue;
+          last = k - 1;
+          placed = row;
+        }
       if (placed < 0)
         continue;
       if (p->ay != lastay || p->win != lastwin)
