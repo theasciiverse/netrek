@@ -38,6 +38,9 @@ galaxy.
   planet, `z` beams armies up and `x` beams them down, `o` orbits.
 - `h` shows every key, `O` the options, `P` the planet list.
 - **F2** switches the picture: sextants, Braille, half blocks, chafa.
+  Ships are drawn in their team's colour, yours in white, and larger
+  than the game's own scale so their heading shows; `shipPix: on` in
+  your `netrekrc` brings back the colour ship pictures.
 - **Ctrl-Q** leaves.
 
 A wider terminal shows more: from 150 columns the messages and the
