@@ -501,15 +501,29 @@ void W_UnsetBackgroundPixmap(W_Window w)
   (void) w;
 }
 
-void W_TileWindow(W_Window w, W_Icon bit)
+/* X11 stipples a window with a pattern, as the team boxes of teams that
+ * cannot be joined are; here the window is drawn dim and shaded. */
+void W_TileWindow(W_Window window, W_Icon bit)
 {
-  (void) w;
+  struct term_window *w = win_of(window);
+
   (void) bit;
+  if (w && !w->tiled)
+    {
+      w->tiled = 1;
+      term_dirty = 1;
+    }
 }
 
-void W_UnTileWindow(W_Window w)
+void W_UnTileWindow(W_Window window)
 {
-  (void) w;
+  struct term_window *w = win_of(window);
+
+  if (w && w->tiled)
+    {
+      w->tiled = 0;
+      term_dirty = 1;
+    }
 }
 
 void W_GalacticBgd(int which)
@@ -2467,8 +2481,17 @@ static int pic_row(const struct region *g, const struct term_window *w, int y)
 
 /* The frame round a picture and the borders of its mapped children, in
  * the line mask, whose cells are the whole region (frame included). */
+/* Interiors of stippled children, in the line mask's cells. */
+#define MAX_SHADES 16
+#define TILE_INK 0x505050
+static struct {
+  int c0, r0, c1, r1;
+} shades[MAX_SHADES];
+static int nshades;
+
 static void picture_lines(const struct region *g, struct term_window *w)
 {
+  nshades = 0;
   int framed = g->pcols < g->cols;
   uint32_t fink = ink(W_White);
   int fc = g->pcol - g->col, fr = g->prow - g->row;
@@ -2513,8 +2536,17 @@ static void picture_lines(const struct region *g, struct term_window *w)
         c1 = g->cols - 1;
       if (r1 > g->rows - 1)
         r1 = g->rows - 1;
-      ln_box(c0, r0, c1, r1, c->border_color == W_White ? ink(W_White)
+      ln_box(c0, r0, c1, r1, c->tiled ? TILE_INK :
+             c->border_color == W_White ? ink(W_White)
              : ink(c->border_color));
+      if (c->tiled && nshades < MAX_SHADES)
+        {
+          shades[nshades].c0 = c0 + 1;
+          shades[nshades].r0 = r0 + 1;
+          shades[nshades].c1 = c1;
+          shades[nshades].r1 = r1;
+          nshades++;
+        }
     }
 }
 
@@ -2744,6 +2776,17 @@ static void draw_picture(const struct region *g, int fstride)
     }
   picture_lines(g, w);
   picture_text(g, w);
+  for (int i = 0; i < nshades; i++)
+    for (int r = shades[i].r0; r < shades[i].r1; r++)
+      for (int c = shades[i].c0; c < shades[i].c1; c++)
+        {
+          int sc = g->col + c, sr = g->row + r;
+
+          if (sc < 0 || sr < 0 || sc >= scr_cols || sr >= scr_rows ||
+              ocells[sr * scr_cols + sc].ch)
+            continue;
+          ocell_put(sc, sr, 0x2591, 0x303030, 0x000000);
+        }
   for (int r = 0; r < g->rows; r++)
     for (int c = 0; c < g->cols; c++)
       {
