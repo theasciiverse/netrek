@@ -72,7 +72,7 @@ static char    *names[NUMNAMES] =
  "Razer",       "Demoralizer", "Smasher",
  "Shredder",    "Vanquisher",  "Wrecker",
  "Ravager",     "Despoiler",   "Abolisher",
- "Emasculator", "Decimator"};
+ "Vaporizer", "Decimator"};
 #endif
 
 static  char    hostname[64];

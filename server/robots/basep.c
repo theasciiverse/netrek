@@ -63,7 +63,7 @@ static char    *names[NUMNAMES] =
    "Razer", "Demoralizer", "Smasher",
    "Shredder", "Vanquisher", "Wrecker",
    "Ravager", "Despoiler", "Abolisher",
-"Emasculator", "Decimator"};
+"Vaporizer", "Decimator"};
 
 /*
  * #define NUMNAMES	3 static char *names[NUMNAMES] = { "guest", "guest",
