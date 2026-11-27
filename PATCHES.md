@@ -101,6 +101,15 @@ whether to do that is David's call.
   and the server, each in a copy of the tree, into `av-build/netrek/`.
   `CHAFA=0` builds without chafa.
 
+## Licence
+
+The client and the server keep Netrek's own permission notice
+(`copyright.h`, `server/include/copyright.h`). The terminal build links
+`term/av_*.c`, which are GPL-2.0-or-later, and chafa, which is
+LGPL-3.0-or-later, so the `netrek-client` in the Asciiverse archive is
+distributed under GPL-3.0-or-later (`LICENSES/GPL-3.0.txt`). The X11
+and SDL2 builds are not affected.
+
 ## Left out
 
 - **Windows.** The server needs SysV shared memory and fork, so Play

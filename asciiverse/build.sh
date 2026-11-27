@@ -8,7 +8,8 @@
 #                   run by the menu with its state in the state folder
 #
 #   sh asciiverse/build.sh            with chafa when pkg-config finds it
-#   CHAFA=0 sh asciiverse/build.sh    without (chafa is LGPL-3.0-or-later)
+#   CHAFA=0 sh asciiverse/build.sh    without (the release uses chafa, so
+#                                     netrek-client is GPL-3.0-or-later)
 #
 # Needs: a C compiler, autoconf, automake, libtool, pkg-config, libpng,
 # gdbm (the server's player database).

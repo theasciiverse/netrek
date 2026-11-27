@@ -55,3 +55,10 @@ Netrek: Chris Guthrie's Xtrek (1986), Scott Silvey and Kevin Smith's
 Netrek (1988), and everyone since. Netrek Client COW and the Vanilla
 server are kept by James Cameron. See `PATCHES.md` for what this edition
 changes.
+
+## Licence
+
+Netrek is under its own MIT-style permission notice (`copyright.h`).
+The terminal client links Aftershock's GPL frontend and chafa, so the
+`netrek-client` here is distributed under GPL-3.0-or-later
+(`LICENSES/GPL-3.0.txt`).
