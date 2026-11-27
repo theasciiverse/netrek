@@ -315,6 +315,7 @@ void W_MapWindow(W_Window window)
   if (!w || w->mapped)
     return;
   w->mapped = 1;
+  w->put_away = 0;
   w->mapseq = ++mapseq;
   term_dirty = 1;
   /* X11 sends an expose on mapping, and some windows draw only then. */
@@ -329,6 +330,7 @@ void W_UnmapWindow(W_Window window)
   if (!w)
     return;
   w->mapped = 0;
+  w->put_away = 0;
   term_dirty = 1;
 }
 
@@ -2027,8 +2029,12 @@ static void fill_column(struct column *col, struct term_window **list, int n,
     }
 }
 
+static int last_layout_cols, last_layout_rows;
+
 static void layout(void)
 {
+  int resized;
+
   struct term_window *local = NULL, *map = NULL;
   struct term_window *dock[16], *lcol[16], *rcol[16], *missed[16];
   int ndock = 0, nl = 0, nr = 0, nmissed = 0, P, npics, i;
@@ -2039,6 +2045,21 @@ static void layout(void)
   int C = scr_cols, R = scr_rows, two;
 
   nregions = 0;
+  /* When the terminal changes size, windows put away for want of room
+   * get another chance; the game redraws them on the expose. */
+  resized = C != last_layout_cols || R != last_layout_rows;
+  if (resized)
+    {
+      last_layout_cols = C;
+      last_layout_rows = R;
+      for (i = 0; i < nwins; i++)
+        if (wins[i]->put_away && !wins[i]->mapped)
+          {
+            wins[i]->mapped = 1;
+            wins[i]->put_away = 0;
+            push_expose(wins[i]);
+          }
+    }
   for (i = 0; i < nwins; i++)
     {
       struct term_window *w = wins[i];
@@ -2163,9 +2184,10 @@ static void layout(void)
       /* No room.  A window never seen yet is put away, as if its toggle
        * key had been pressed, so that the key brings it back as a popup;
        * one already seen becomes a popup. */
-      if (!w->seen)
+      if (!w->seen || resized)
         {
           w->mapped = 0;
+          w->put_away = 1;
           fprintf(stderr, "termwindow: no room for %s, put away\n",
                   w->name);
         }

@@ -55,6 +55,7 @@ struct term_window {
   int mapseq;                   /* order of mapping, for popups */
   int seen;                     /* has had a place on the screen */
   int tiled;                    /* W_TileWindow: shown as not available */
+  int put_away;                 /* unmapped by the layout for want of room */
   uint32_t *px;                 /* GRAPH: width x height, 0xRRGGBB */
   struct term_cell *cells;      /* cols x rows */
   struct term_item *items;
