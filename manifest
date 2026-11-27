@@ -153,6 +153,10 @@ term/termwindow.c
 term/termwindow.h
 term/termsprite.c
 term/termoverlay.c
+term/termmix.c
+term/termmix.h
+term/av_sound.c
+term/av_sound.h
 term/libretro.h
 term/av_term.c
 term/av_term.h

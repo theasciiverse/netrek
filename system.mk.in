@@ -96,10 +96,12 @@ SDL2SRC		= @NOSDL2@ sdl2/sdl2window.c sdl2/sdl2sprite.c
 
 TERMOBJ		= @NOTERM@ term/termwindow.o term/termsprite.o term/termoverlay.o \
 		  @NOTERM@ term/av_term.o term/av_keys.o term/av_pictures.o \
-		  @NOTERM@ term/av_half.o term/av_render.o @CHAFAOBJ@
+		  @NOTERM@ term/av_half.o term/av_render.o @CHAFAOBJ@ \
+		  @NOTERM@ @TERMSOUNDOBJ@
 TERMSRC		= @NOTERM@ term/termwindow.c term/termsprite.c term/termoverlay.c \
 		  @NOTERM@ term/av_term.c term/av_keys.c term/av_pictures.c \
-		  @NOTERM@ term/av_half.c term/av_render.c
+		  @NOTERM@ term/av_half.c term/av_render.c term/termmix.c \
+		  @NOTERM@ term/av_sound.c
 TERM_CFLAGS	= @TERM_CFLAGS@
 TERM_LIBS	= @TERM_LIBS@
 

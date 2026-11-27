@@ -66,8 +66,16 @@ whether to do that is David's call.
   the way closing the window would.
 - **`term/termsprite.c`**: the PNG ships, planets and explosions of the
   SDL2 backend, read with libpng.
-- **Sound** is off in the terminal build (`SKIP_SOUND`): upstream ships
-  no sound files, as the licence of the old set is unknown.
+- **Sound.** COW's own sound code (`sound.c`, its SDL_mixer path) plays
+  through `term/termmix.c`, a small mixer with the few SDL_mixer calls it
+  uses, into ALSA by Aftershock's `term/av_sound.c`, which loads
+  libasound when sound starts: without it, or without a device, the
+  client plays silently. The sounds are our own, synthesised by
+  `asciiverse/sounds/make-sounds.py` (oscillators, noise, filters,
+  seeded), one for each of the 19 files COW loads. `sound: off` in
+  netrekrc turns it off, `soundvol` (0 to 128) sets the volume, and
+  `NETREK_ALSA_DEVICE` picks the ALSA device. Linux only for now;
+  `./configure --without-sound` builds without it.
 - **Session log.** What the client prints, the layout whenever it
   changes, every key and mouse button, the ship's state, and every 30
   seconds the text on the screen go to the file named by `NETREK_LOG`.
@@ -122,7 +130,8 @@ whether to do that is David's call.
   robot game for playback (`-F`) with no server.
 - **Build** (`asciiverse/build.sh`): the client with the term backend
   and the server, each in a copy of the tree, into `av-build/netrek/`.
-  `CHAFA=0` builds without chafa.
+  `CHAFA=0` builds without chafa. The sounds go in `sounds/` beside
+  the client.
 
 ## Licence
 

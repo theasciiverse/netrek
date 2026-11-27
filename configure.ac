@@ -140,11 +140,30 @@ fi
 AC_SUBST(TERM_CFLAGS)
 AC_SUBST(TERM_LIBS)
 AC_SUBST(CHAFAOBJ)
+AC_SUBST(TERMSOUNDOBJ)
 
 if test "x$backend" = xterm; then
   AC_DEFINE([HAVE_TERM], [1], [terminal rendering backend])
-  dnl No sounds are included (README.md), and the terminal has no mixer.
-  AC_DEFINE([SKIP_SOUND], [1], [build without sound])
+  dnl Sound through term/termmix.c into ALSA, which is loaded at run time
+  dnl (so the client starts without it); only the headers are needed.
+  AC_ARG_WITH([sound],
+    [AS_HELP_STRING([--without-sound],
+      [terminal backend: build without sound])],
+    [], [with_sound=auto])
+  term_sound=no
+  if test "x$with_sound" != xno; then
+    AC_CHECK_HEADER([alsa/asoundlib.h], [term_sound=yes])
+  fi
+  if test "x$term_sound" = xyes; then
+    AC_DEFINE([TERM_SOUND], [1], [terminal backend sound through ALSA])
+    TERMSOUNDOBJ="term/termmix.o term/av_sound.o"
+    TERM_CFLAGS="$TERM_CFLAGS -DAV_HAVE_ALSA"
+    TERM_LIBS="$TERM_LIBS -ldl"
+    AC_MSG_NOTICE([terminal sound through ALSA])
+  else
+    AC_DEFINE([SKIP_SOUND], [1], [build without sound])
+    TERMSOUNDOBJ=""
+  fi
   NOTERM=""
   NOX11="#"
   XXF86VM_LIBS=""

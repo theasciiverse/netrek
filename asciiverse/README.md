@@ -43,6 +43,12 @@ galaxy.
 A wider terminal shows more: from 150 columns the messages and the
 player list get a column of their own.
 
+## Sound
+
+Torpedoes, phasers, shields, explosions and the red alert klaxon are
+heard. To play quietly, put `sound: off` in your `netrekrc`; `soundvol:
+64` plays at half volume (0 to 128).
+
 ## Where things live
 
 Your options, login and the local server's players are in

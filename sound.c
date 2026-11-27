@@ -11,6 +11,13 @@
 #define HAVE_SDL 1
 #define SDL2_SOUND 1  /* marks this compilation as SDL2 variant */
 #endif
+#elif defined(TERM_SOUND)
+/* The terminal backend's mixer, with the same calls (term/termmix.c). */
+#include "term/termmix.h"
+#ifndef HAVE_SDL
+#define HAVE_SDL 1
+#define SDL2_SOUND 1
+#endif
 #elif defined(HAVE_SDL)
 #include "SDL.h"
 #include "SDL_mixer.h"

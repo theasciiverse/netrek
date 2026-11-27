@@ -4,6 +4,7 @@
 #                   Host, Join, Server list
 #   netrek-client   the COW client with its terminal backend (term/)
 #   pixmaps/        the client's ship, planet and explosion pictures
+#   sounds/         our own sounds (asciiverse/sounds/make-sounds.py)
 #   server/         the Vanilla server as installed (bin, lib, etc),
 #                   run by the menu with its state in the state folder
 #
@@ -12,7 +13,8 @@
 #                                     netrek-client is GPL-3.0-or-later)
 #
 # Needs: a C compiler, autoconf, automake, libtool, pkg-config, libpng,
-# gdbm (the server's player database).
+# gdbm (the server's player database); ALSA's headers for sound (the
+# library itself is loaded at run time, so players need not have it).
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 build="$root/av-build"
@@ -39,6 +41,10 @@ sh autogen.sh >autogen.log 2>&1 || { tail -20 autogen.log; exit 1; }
 make -j "$jobs" >make.log 2>&1 || { tail -40 make.log; exit 1; }
 cp netrek-client-cow "$out/netrek-client"
 cp -R pixmaps "$out/pixmaps"
+# Our own sounds (asciiverse/sounds/make-sounds.py), found as sounds/
+# beside the client, which the menu runs from its own folder.
+mkdir -p "$out/sounds"
+cp "$root"/asciiverse/sounds/nt_*.wav "$out/sounds/"
 
 # The server, installed into a folder of its own; the menu points it at
 # the state folder through BINDIR, LIBDIR, SYSCONFDIR and LOCALSTATEDIR.

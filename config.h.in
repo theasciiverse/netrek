@@ -520,6 +520,9 @@ typedef unsigned long int SEMAPHORE;
 /* define this if the SDL2 rendering backend is selected */
 #undef HAVE_SDL2
 
+/* terminal backend sound through ALSA */
+#undef TERM_SOUND
+
 /* define this if the terminal rendering backend is selected */
 #undef HAVE_TERM
 
