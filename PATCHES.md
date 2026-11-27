@@ -41,6 +41,13 @@ whether to do that is David's call.
   (the team boxes, the quit clock) have borders, drawn with box
   characters that join the frame. The team colours are X11's
   defaults: Federation yellow, Romulan red, Klingon green, Orion cyan.
+  Sprites in the tactical window (ships, shields, torpedoes, planets,
+  explosions) are drawn larger than the game draws them, at the
+  terminal's own resolution, so that a ship is about nine cells wide
+  and its heading can be read; positions are the game's, only the
+  pictures grow (NETREK_SMALL_SPRITES=1 turns it off). Ships are the
+  one-bit bitmaps in team colours, which stay sharp in two-colour
+  cells; "shipPix: on" brings back the colour pictures.
   Text windows (the dashboard,
   the warning line, messages, reviews, the player list) are terminal
   text in a dock under the pictures, two columns from 150 columns wide;
