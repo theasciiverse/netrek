@@ -45,7 +45,8 @@ whether to do that is David's call.
   explosions) are drawn larger than the game draws them, at the
   terminal's own resolution, so that a ship is about nine cells wide
   and its heading can be read; positions are the game's, only the
-  pictures grow (NETREK_SMALL_SPRITES=1 turns it off). Ships are the
+  pictures grow (NETREK_SMALL_SPRITES=1 turns it off). Planets on the
+  galactic map grow the same way, to about 5% of its width. Ships are the
   one-bit bitmaps in team colours, which stay sharp in two-colour
   cells; "shipPix: on" brings back the colour pictures.
   Text windows (the dashboard,

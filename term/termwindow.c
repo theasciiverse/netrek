@@ -131,8 +131,7 @@ int term_dirty = 1;
 #define MAX_WINDOWS 256
 static struct term_window *wins[MAX_WINDOWS];
 static int nwins;
-static struct term_window *spr_win;     /* see "Enlarged sprites" */
-static int nsprs;
+static void spr_drop_window(const struct term_window *w);  /* "Enlarged sprites" */
 static int mapseq;
 
 static struct term_window *win_of(W_Window w)
@@ -354,11 +353,7 @@ void W_DestroyWindow(W_Window window)
 
   if (!w)
     return;
-  if (w == spr_win)
-    {
-      nsprs = 0;
-      spr_win = NULL;
-    }
+  spr_drop_window(w);
   for (i = 0; i < nwins; i++)
     {
       if (wins[i] == w)
@@ -810,12 +805,14 @@ static void item_add(struct term_window *w, int x, int y, const char *s,
 
 /* The tactical window is 500 pixels wide and a terminal shows it in about
  * two hundred, so a 20 pixel ship would be a smudge of a few cells whose
- * heading cannot be read.  Sprites and bitmaps drawn into it are kept in
- * this list instead of the canvas and drawn at the terminal's resolution,
- * enlarged about their centres (see draw_sprites).  Positions are the
- * game's own: only the pictures grow.  An entry lives until the game
- * clears its rectangle, as its pixels would. */
+ * heading cannot be read; the galactic map's planets fare the same.
+ * Sprites and bitmaps drawn into the two pictures are kept in this list
+ * instead of the canvas and drawn at the terminal's resolution, enlarged
+ * about their centres (see draw_sprites).  Positions are the game's own:
+ * only the pictures grow.  An entry lives until the game clears its
+ * rectangle, as its pixels would. */
 struct term_spr {
+  const struct term_window *win;
   int x, y, width, height;      /* in the window, as the game drew it */
   const uint8_t *rgba;          /* a sprite view, or NULL */
   int stride;
@@ -823,22 +820,32 @@ struct term_spr {
   uint32_t rgb;                 /* a bitmap's colour */
 };
 
-#define MAX_SPRS 512
+#define MAX_SPRS 1024
 static struct term_spr sprs[MAX_SPRS];
 static int nsprs;
-static struct term_window *spr_win;     /* the window they belong to */
 
 static int captures(const struct term_window *w)
 {
-  return w && w->type == TWIN_GRAPH && is_named(w, "local") &&
+  return w && w->type == TWIN_GRAPH && is_picture(w) &&
     !getenv("NETREK_SMALL_SPRITES");
+}
+
+static void spr_drop_window(const struct term_window *w)
+{
+  int i = 0;
+
+  while (i < nsprs)
+    if (sprs[i].win == w)
+      sprs[i] = sprs[--nsprs];
+    else
+      i++;
 }
 
 static void spr_add(struct term_window *w, const struct term_spr *e)
 {
   /* The same picture again in the same place replaces the old one. */
   for (int i = 0; i < nsprs; i++)
-    if (sprs[i].x == e->x && sprs[i].y == e->y &&
+    if (sprs[i].win == e->win && sprs[i].x == e->x && sprs[i].y == e->y &&
         sprs[i].width == e->width && sprs[i].height == e->height &&
         sprs[i].rgba == e->rgba && sprs[i].icon == e->icon)
       {
@@ -851,7 +858,7 @@ static void spr_add(struct term_window *w, const struct term_spr *e)
       memmove(sprs, sprs + 1, (MAX_SPRS - 1) * sizeof(*sprs));
       nsprs--;
     }
-  spr_win = w;
+  (void) w;
   sprs[nsprs++] = *e;
   term_dirty = 1;
 }
@@ -864,6 +871,7 @@ int term_sprite_capture(struct term_window *w, int x, int y, int width,
   if (!captures(w) || !rgba)
     return 0;
   memset(&e, 0, sizeof(e));
+  e.win = w;
   e.x = x;
   e.y = y;
   e.width = width;
@@ -895,6 +903,7 @@ static int icon_capture(struct term_window *w, int x, int y,
   if (!captures(w))
     return 0;
   memset(&e, 0, sizeof(e));
+  e.win = w;
   e.x = x;
   e.y = y;
   e.width = icon->width;
@@ -911,13 +920,11 @@ static void spr_clear(const struct term_window *w, int x, int y, int width,
 {
   int i = 0;
 
-  if (w != spr_win)
-    return;
   while (i < nsprs)
     {
       const struct term_spr *e = &sprs[i];
 
-      if (e->x < x + width && e->x + e->width > x &&
+      if (e->win == w && e->x < x + width && e->x + e->width > x &&
           e->y < y + height && e->y + e->height > y)
         {
           sprs[i] = sprs[--nsprs];
@@ -930,14 +937,19 @@ static void spr_clear(const struct term_window *w, int x, int y, int width,
 
 /* How much the pictures grow: a ship (20 pixels) is drawn about
  * SHIP_CELLS cells wide, never smaller than the game drew it and at most
- * three times; planets and other large pictures grow half as much. */
+ * three times; planets and other large pictures grow half as much.  On
+ * the galactic map, where X11 draws a planet about 3% of the map's
+ * width, it is drawn MAP_GROW times larger, about 5%, at any size. */
 #define SHIP_CELLS 9.0
+#define MAP_GROW 1.6
 #define MAX_GROW 3.0
 
 static double grow_for(const struct term_spr *e, double cells_per_px)
 {
   double g = SHIP_CELLS / (20.0 * cells_per_px);
 
+  if (is_named(e->win, "map"))
+    return MAP_GROW;
   if (g < 1.0)
     g = 1.0;
   if (g > MAX_GROW)
@@ -982,8 +994,7 @@ void W_ClearWindow(W_Window window)
     case TWIN_GRAPH:
       if (w->px)
         memset(w->px, 0, (size_t) w->width * w->height * sizeof(uint32_t));
-      if (w == spr_win)
-        nsprs = 0;
+      spr_drop_window(w);
       w->nitems = 0;
       grid_fill(w, 0, 0, w->cols, w->rows, 1, TERM_NOBG);
       break;
@@ -2707,12 +2718,14 @@ static void draw_sprites(const struct region *g, struct term_window *w,
   double sx = (double) fw / w->width, sy = (double) fh / w->height;
   double cpp = (double) g->pcols / w->width;
 
-  if (w != spr_win)
-    return;
   for (int i = 0; i < nsprs; i++)
     {
       const struct term_spr *e = &sprs[i];
-      double gr = grow_for(e, cpp);
+      double gr;
+
+      if (e->win != w)
+        continue;
+      gr = grow_for(e, cpp);
       double cx = e->x + e->width / 2.0, cy = e->y + e->height / 2.0;
       int dw = (int) lround(e->width * sx * gr);
       int dh = (int) lround(e->height * sy * gr);
@@ -2770,13 +2783,11 @@ static void sprite_anchor(const struct region *g, struct term_window *w,
   const struct term_spr *best = NULL;
   double cpp;
 
-  if (w != spr_win)
-    return;
   for (int i = 0; i < nsprs; i++)
     {
       const struct term_spr *e = &sprs[i];
 
-      if (*ax >= e->x - 2 && *ax <= e->x + e->width + 2 &&
+      if (e->win == w && *ax >= e->x - 2 && *ax <= e->x + e->width + 2 &&
           *ay >= e->y - 2 && *ay <= e->y + e->height + 2 &&
           (!best || e->width * e->height > best->width * best->height))
         best = e;
