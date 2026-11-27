@@ -68,19 +68,20 @@ PATH_MAX
 AC_CHECK_FUNCS(strcmpi strncmpi)
 
 #--------------------------------------------------------------------
-#       Backend selection: --with-backend=sdl2|x11|auto
+#       Backend selection: --with-backend=sdl2|x11|term|auto
 #       Default: x11
 #       auto: SDL2 when all its deps are present, else X11
 #--------------------------------------------------------------------
 
 AC_ARG_WITH([backend],
-  [AS_HELP_STRING([--with-backend=sdl2|x11|auto],
-    [select rendering backend; auto prefers sdl2 when available
-     (default: x11)])],
+  [AS_HELP_STRING([--with-backend=sdl2|x11|term|auto],
+    [select rendering backend; auto prefers sdl2 when available,
+     term draws in a text terminal (default: x11)])],
   [backend=$withval], [backend=x11])
 
 NOSDL2="#"
 NOWIN32="#"
+NOTERM="#"
 
 #--------------------------------------------------------------------
 #       Check for SDL2 backend dependencies via pkg-config
@@ -107,7 +108,48 @@ if test "x$backend" = xsdl2 && test "x$have_sdl2_all" = xno; then
   AC_MSG_ERROR([--with-backend=sdl2 requires sdl2 >= 2.0, SDL2_image, SDL2_ttf, and SDL2_mixer])
 fi
 
-if test "x$have_sdl2_all" = xyes; then
+#--------------------------------------------------------------------
+#       The terminal backend: libpng for the pixmaps, pthreads, and
+#       chafa when present (--without-chafa leaves it out)
+#--------------------------------------------------------------------
+
+AC_ARG_WITH([chafa],
+  [AS_HELP_STRING([--without-chafa],
+    [terminal backend: leave out the chafa picture mode])],
+  [with_chafa=$withval], [with_chafa=auto])
+
+TERM_CFLAGS=""
+TERM_LIBS=""
+CHAFAOBJ=""
+if test "x$backend" = xterm; then
+  PKG_CHECK_MODULES([PNG], [libpng],
+    [], [AC_MSG_ERROR([--with-backend=term requires libpng])])
+  TERM_CFLAGS="$PNG_CFLAGS"
+  TERM_LIBS="$PNG_LIBS -lpthread"
+  if test "x$with_chafa" != xno; then
+    PKG_CHECK_MODULES([CHAFA], [chafa],
+      [TERM_CFLAGS="$TERM_CFLAGS -DAV_HAVE_CHAFA $CHAFA_CFLAGS"
+       TERM_LIBS="$TERM_LIBS $CHAFA_LIBS"
+       CHAFAOBJ="term/av_chafa.o"
+       AC_MSG_NOTICE([terminal backend: with chafa])],
+      [if test "x$with_chafa" = xyes; then
+         AC_MSG_ERROR([--with-chafa given but chafa was not found])
+       fi])
+  fi
+fi
+AC_SUBST(TERM_CFLAGS)
+AC_SUBST(TERM_LIBS)
+AC_SUBST(CHAFAOBJ)
+
+if test "x$backend" = xterm; then
+  AC_DEFINE([HAVE_TERM], [1], [terminal rendering backend])
+  dnl No sounds are included (README.md), and the terminal has no mixer.
+  AC_DEFINE([SKIP_SOUND], [1], [build without sound])
+  NOTERM=""
+  NOX11="#"
+  XXF86VM_LIBS=""
+  AC_MSG_NOTICE([terminal rendering backend selected])
+elif test "x$have_sdl2_all" = xyes; then
   AC_DEFINE([HAVE_SDL2], [1], [SDL2 rendering backend])
   NOSDL2=""
   NOX11="#"
@@ -128,6 +170,7 @@ fi
 AC_SUBST(XRENDER_LIBS)
 
 AC_SUBST(NOSDL2)
+AC_SUBST(NOTERM)
 AC_SUBST(SDL2_CFLAGS)
 AC_SUBST(SDL2_LIBS)
 AC_SUBST(SDL2_IMAGE_CFLAGS)
@@ -144,7 +187,7 @@ AC_SUBST(XXF86VM_LIBS)
 
 AC_PATH_X
 
-if test "x$NOSDL2" = "x#"; then
+if test "x$NOSDL2" = "x#" && test "x$NOTERM" = "x#"; then
   AC_DEFINE(HAVE_X11)
   AC_DEFINE(HAVE_X11_XPM_H)
 fi
@@ -207,7 +250,7 @@ AC_SUBST(NOX11)
 AC_SUBST(NOWIN32)
 INCS=""
 
-if test "x$NOSDL2" = "x#"; then
+if test "x$NOSDL2" = "x#" && test "x$NOTERM" = "x#"; then
   SAVELIBS="$LIBS"
   LIBS="$LIBS $XLIBSWDIR $XLIBSWLIB"
   SAVEINCS="$INCS"
@@ -249,7 +292,7 @@ AC_REPLACE_FUNCS(usleep setstate strdup rint)
 #--------------------------------------------------------------------
 #       Check for Imlib2 (X11 backend only)
 #--------------------------------------------------------------------
-if test "x$NOSDL2" = "x#"; then
+if test "x$NOSDL2" = "x#" && test "x$NOTERM" = "x#"; then
   AC_SEARCH_LIBS([imlib_load_image], [Imlib2], [],
                  [AC_MSG_ERROR([Could not find Imlib2 (required for X11 backend)])])
 fi
@@ -264,7 +307,7 @@ SDL_CFLAGS=""
 SDL_LIBS=""
 SDL_MIXER_LIBS=""
 
-if test "x$NOSDL2" = "x#"; then
+if test "x$NOSDL2" = "x#" && test "x$NOTERM" = "x#"; then
   PKG_CHECK_MODULES([SDL], [sdl >= 1.2.4],
     [AC_DEFINE(HAVE_SDL, 1, [SDL 1.2 available]) no_sdl=no],
     [no_sdl=yes])

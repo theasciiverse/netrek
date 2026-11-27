@@ -94,6 +94,15 @@ WIN32SRC	= @NOWIN32@ win32/gnu_win32.c win32/winsprite.c win32/winsndlib.c
 SDL2OBJ		= @NOSDL2@ sdl2/sdl2window.o sdl2/sdl2sprite.o
 SDL2SRC		= @NOSDL2@ sdl2/sdl2window.c sdl2/sdl2sprite.c
 
+TERMOBJ		= @NOTERM@ term/termwindow.o term/termsprite.o term/termoverlay.o \
+		  @NOTERM@ term/av_term.o term/av_keys.o term/av_pictures.o \
+		  @NOTERM@ term/av_half.o term/av_render.o @CHAFAOBJ@
+TERMSRC		= @NOTERM@ term/termwindow.c term/termsprite.c term/termoverlay.c \
+		  @NOTERM@ term/av_term.c term/av_keys.c term/av_pictures.c \
+		  @NOTERM@ term/av_half.c term/av_render.c
+TERM_CFLAGS	= @TERM_CFLAGS@
+TERM_LIBS	= @TERM_LIBS@
+
 SDL_CONFIG 	= @SDL_CONFIG@
 SDL_CFLAGS 	= @SDL_CFLAGS@
 SDL_LIBS 	= @SDL_LIBS@
@@ -111,17 +120,17 @@ CFLAGS ?= $(OPT)
 CFLAGS += $(INCDIRS)
 LDFLAGS ?= -g
 XRENDER_LIBS    = @XRENDER_LIBS@
-LIBRARIES = $(LIBS) $(EXTRALIBS) $(SDL_LIBS) $(SDL_MIXER_LIBS) $(ALL_SDL2_LIBS) $(XXF86VM_LIBS) $(XRENDER_LIBS)
+LIBRARIES = $(LIBS) $(EXTRALIBS) $(SDL_LIBS) $(SDL_MIXER_LIBS) $(ALL_SDL2_LIBS) $(TERM_LIBS) $(XXF86VM_LIBS) $(XRENDER_LIBS)
 
-netrek-client-cow: $(PMAKE) null $(ROBJ) $(MAINOBJ) $(INPUTOBJ) $(X11OBJ) $(WIN32OBJ) $(SDL2OBJ) $(RANDOMOBJ)
-	$(CC) $(LDFLAGS) -o netrek-client-cow $(ROBJ) $(INPUTOBJ) $(MAINOBJ) $(X11OBJ) $(WIN32OBJ) $(SDL2OBJ) $(RANDOMOBJ) $(LIBRARIES)
+netrek-client-cow: $(PMAKE) null $(ROBJ) $(MAINOBJ) $(INPUTOBJ) $(X11OBJ) $(WIN32OBJ) $(SDL2OBJ) $(TERMOBJ) $(RANDOMOBJ)
+	$(CC) $(LDFLAGS) -o netrek-client-cow $(ROBJ) $(INPUTOBJ) $(MAINOBJ) $(X11OBJ) $(WIN32OBJ) $(SDL2OBJ) $(TERMOBJ) $(RANDOMOBJ) $(LIBRARIES)
 
 netrek.shared: done.libcow $(MAINOBJ) $(COWAPI)
 	$(CC) $(LDFLAGS) $(MAINOBJ) -L. -lcow $(LIBS) -o netrek.shared
 
-done.libcow: $(PMAKE) $(ROBJ) $(INPUTOBJ) $(X11OBJ) $(WIN32OBJ) $(SDL2OBJ) $(RANDOMOBJ)
+done.libcow: $(PMAKE) $(ROBJ) $(INPUTOBJ) $(X11OBJ) $(WIN32OBJ) $(SDL2OBJ) $(TERMOBJ) $(RANDOMOBJ)
 	$(CC) $(ROBJ) $(INPUTOBJ) \
-	$(X11OBJ) $(WIN32OBJ) $(SDL2OBJ) $(RANDOMOBJ) $(SL_LDFLAGS) $(SL_LIBFLAGS) -o $(COWLIB)
+	$(X11OBJ) $(WIN32OBJ) $(SDL2OBJ) $(TERMOBJ) $(RANDOMOBJ) $(SL_LDFLAGS) $(SL_LIBFLAGS) -o $(COWLIB)
 	$(RM) $(SL_LIB)
 	$(LN) $(COWLIB) $(SL_LIB)
 	$(TOUCH) done.libcow
@@ -134,6 +143,9 @@ sdl2/sdl2window.o: sdl2/sdl2window.c
 
 sdl2/sdl2sprite.o: sdl2/sdl2sprite.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -I. $(ALL_SDL2_CFLAGS) -c sdl2/sdl2sprite.c -o sdl2/sdl2sprite.o
+
+term/%.o: term/%.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -I. -Iterm $(TERM_CFLAGS) -c $< -o $@
 
 x11/x11window.o: x11/x11window.c
 	$(CC) $(CPPFLAGS) $(CFLAGS) -I. -c x11/x11window.c -o x11/x11window.o

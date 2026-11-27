@@ -520,4 +520,7 @@ typedef unsigned long int SEMAPHORE;
 /* define this if the SDL2 rendering backend is selected */
 #undef HAVE_SDL2
 
+/* define this if the terminal rendering backend is selected */
+#undef HAVE_TERM
+
 #endif  /* __CONFIG_H */
