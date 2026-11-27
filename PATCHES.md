@@ -97,6 +97,16 @@ whether to do that is David's call.
   player database), and `logs/` with one log a session for the menu,
   the client and the server. The programs, the server and the pictures
   sit beside the binary.
+- **Terminal size**, measured in a game against the robots: 80x24 is
+  the least that plays (both pictures, the dashboard, the warning and
+  message lines and two lines of messages; the planet list and the
+  team window are cut off at the bottom). 100x30 is comfortable, and
+  from about 150x45 the player list and more messages fit beside the
+  dashboard.
+- **Preview**: `asciiverse/netrek.cast`, Play here at 100x30: a cruiser
+  flying into a Romulan raid, then F2 through the picture modes.
+- **Test recording**: `asciiverse/tests/robot-game.rec`, a minute of a
+  robot game for playback (`-F`) with no server.
 - **Build** (`asciiverse/build.sh`): the client with the term backend
   and the server, each in a copy of the tree, into `av-build/netrek/`.
   `CHAFA=0` builds without chafa.
