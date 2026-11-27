@@ -33,6 +33,13 @@ int av_term_quit_requested(void);
  * whichever are on.  Not to be called while the render thread runs. */
 void av_term_pointer_on(int sgr_pixels, int focus);
 void av_term_pointer_off(void);
+/* Netrek: any-motion tracking in SGR cell coordinates. */
+void av_term_pointer_cells(void);
+/* Netrek: before av_term_init, the descriptor the terminal is written
+ * through (default stdout), and whether to negotiate the kitty keyboard
+ * protocol (default yes). */
+void av_term_set_out_fd(int fd);
+void av_term_set_kitty(int on);
 
 /* Bytes as they are. */
 void av_term_write_raw(const char *s, size_t n);

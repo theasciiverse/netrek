@@ -8,7 +8,6 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "av_term.h"
-#include "av_evdev.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -26,6 +25,22 @@ static int ptr_sgr, ptr_focus;
 static int px_w, px_h;
 static int last_cols = -1, last_rows = -1;
 static volatile sig_atomic_t quit_flag;
+/* Netrek: the terminal is written through its own descriptor, so that
+ * stdout and stderr can go to the session log; and the kitty keyboard
+ * protocol is optional (Netrek wants characters, not key releases). */
+static int out_fd = STDOUT_FILENO;
+static int want_kitty = 1;
+static int ptr_cells;
+
+void av_term_set_out_fd(int fd)
+{
+    out_fd = fd;
+}
+
+void av_term_set_kitty(int on)
+{
+    want_kitty = on;
+}
 
 void av_term_request_quit(void)
 {
@@ -46,7 +61,7 @@ static void on_signal(int sig)
 void av_term_write_raw(const char *s, size_t n)
 {
     while (n > 0) {
-        ssize_t w = write(STDOUT_FILENO, s, n);
+        ssize_t w = write(out_fd, s, n);
 
         if (w < 0) {
             if (errno == EINTR)
@@ -179,12 +194,12 @@ int av_term_init(void)
     struct termios t;
     struct sigaction sa;
 
-    if (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
-        fprintf(stderr, "aftershock: stdin/stdout must be a terminal\n");
+    if (!isatty(STDIN_FILENO) || !isatty(out_fd)) {
+        fprintf(stderr, "netrek: stdin/stdout must be a terminal\n");
         return -1;
     }
     if (tcgetattr(STDIN_FILENO, &saved) != 0) {
-        perror("aftershock: tcgetattr");
+        perror("netrek: tcgetattr");
         return -1;
     }
     t = saved;
@@ -194,7 +209,7 @@ int av_term_init(void)
     t.c_cc[VMIN] = 0;
     t.c_cc[VTIME] = 0;
     if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &t) != 0) {
-        perror("aftershock: tcsetattr");
+        perror("netrek: tcsetattr");
         return -1;
     }
     raw_on = 1;
@@ -216,7 +231,8 @@ int av_term_init(void)
     /* Only now: kitty's flag stack is per screen, so flags pushed on the
      * main screen are gone on this one, and every key would then stick
      * down waiting for a release that never comes. */
-    negotiate_kitty();
+    if (want_kitty)
+        negotiate_kitty();
     query_pixels();
     return 0;
 }
@@ -236,8 +252,21 @@ void av_term_pointer_on(int sgr_pixels, int focus)
     }
 }
 
+void av_term_pointer_cells(void)
+{
+    /* 1003 every motion, 1006 SGR coordinates in cells: for terminals
+     * that did not say how big a cell is in pixels. */
+    if (!ptr_cells && !ptr_sgr) {
+        say("\033[?1003h\033[?1006h");
+        ptr_cells = 1;
+    }
+}
+
 void av_term_pointer_off(void)
 {
+    if (ptr_cells)
+        say("\033[?1006l\033[?1003l");
+    ptr_cells = 0;
     if (ptr_sgr)
         say("\033[?1016l\033[?1003l");
     if (ptr_focus)
@@ -247,8 +276,6 @@ void av_term_pointer_off(void)
 
 void av_term_restore(void)
 {
-    /* A grabbed pointer left on is the whole desktop's pointer frozen. */
-    av_evdev_close();
     if (screen_on) {
         av_term_pointer_off();
         if (kitty_pushed)
@@ -280,7 +307,7 @@ int av_term_size(int *cols, int *rows)
     struct winsize ws;
     int c = 80, r = 24, changed;
 
-    if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 &&
+    if (ioctl(out_fd, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 &&
         ws.ws_row > 0) {
         c = ws.ws_col;
         r = ws.ws_row;
