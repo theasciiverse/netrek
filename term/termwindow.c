@@ -1690,13 +1690,26 @@ static int is_popup(const struct term_window *w)
   return w->type != TWIN_GRAPH && picture_of(w->parent) != NULL;
 }
 
-/* A window's natural size in cells. */
+/* A window's natural size in cells.  A text window is as tall as the
+ * rows it uses (the player list has a row a player, not one a slot). */
 static void natural(const struct term_window *w, int *cols, int *rows)
 {
   *cols = w->cols;
   *rows = w->rows;
-  if (w->type == TWIN_SCROLL && w->rows > 0)
-    *rows = w->rows;
+  if (w->type == TWIN_TEXT && w->cells)
+    {
+      int used = 0;
+
+      for (int r = 0; r < w->rows; r++)
+        for (int c = 0; c < w->cols; c++)
+          if (w->cells[r * w->cols + c].ch > ' ' ||
+              w->cells[r * w->cols + c].bg != TERM_NOBG)
+            {
+              used = r + 1;
+              break;
+            }
+      *rows = used > 0 ? used : 1;
+    }
 }
 
 static void add_region(struct term_window *w, int col, int row, int cols,
@@ -1743,16 +1756,73 @@ static int stack(struct column *c, struct term_window *w, int want, int min)
   return 1;
 }
 
+#define REVIEW_MIN 2             /* rows the message review keeps */
+#define PLAYER_MIN 4             /* fewer and the player list is put away */
+
+static int is_review(const struct term_window *w)
+{
+  int i = dock_index(w);
+
+  return i > 2 && !is_named(w, "player");
+}
+
+/* Fills a column of the dock: reviews and the player list share what the
+ * fixed windows leave, the reviews keeping REVIEW_MIN rows each. */
+static void fill_column(struct column *col, struct term_window **list, int n,
+                        struct term_window **missed, int *nmissed)
+{
+  int nrev = 0, room, i;
+  struct term_window *player = NULL;
+
+  for (i = 0; i < n; i++)
+    if (is_review(list[i]))
+      nrev++;
+    else if (is_named(list[i], "player"))
+      player = list[i];
+  room = col->rows - col->used;
+  if (player)
+    {
+      int c, r, give;
+
+      natural(player, &c, &r);
+      if (r < PLAYER_MIN)
+        r = PLAYER_MIN;
+      give = room - nrev * REVIEW_MIN;
+      if (give > r)
+        give = r;
+      if (give >= PLAYER_MIN && stack(col, player, give, PLAYER_MIN))
+        player = NULL;
+      else
+        missed[(*nmissed)++] = player;
+      room = col->rows - col->used;
+    }
+  for (i = 0; i < n; i++)
+    {
+      int c, r, give;
+
+      if (!is_review(list[i]))
+        continue;
+      natural(list[i], &c, &r);
+      give = nrev ? room / nrev : room;
+      if (give > r)
+        give = r;
+      if (!stack(col, list[i], give, 1))
+        missed[(*nmissed)++] = list[i];
+      room = col->rows - col->used;
+      nrev--;
+    }
+}
+
 static void layout(void)
 {
   struct term_window *local = NULL, *map = NULL;
-  struct term_window *dock[16];
-  int ndock = 0, P, npics, i;
-  int fixed_rows = 0;
+  struct term_window *dock[16], *lcol[16], *rcol[16], *missed[16];
+  int ndock = 0, nl = 0, nr = 0, nmissed = 0, P, npics, i;
+  int fixed_rows = 0, nrev = 0;
   struct column left, right, side;
   struct term_window *popups[MAX_WINDOWS];
   int npopups = 0;
-  int C = scr_cols, R = scr_rows;
+  int C = scr_cols, R = scr_rows, two;
 
   nregions = 0;
   for (i = 0; i < nwins; i++)
@@ -1766,7 +1836,6 @@ static void layout(void)
       else if (is_named(w, "map"))
         map = w;
     }
-  /* Docked windows, in their fixed order. */
   for (int d = 0; dock_names[d]; d++)
     for (i = 0; i < nwins; i++)
       if (wins[i]->mapped && is_top_level(wins[i]) &&
@@ -1774,16 +1843,23 @@ static void layout(void)
         dock[ndock++] = wins[i];
 
   npics = (local != NULL) + (map != NULL);
+  two = C >= 150 && npics == 2;
   for (i = 0; i < ndock; i++)
-    if (dock_index(dock[i]) <= 2)
-      {
-        int c, r;
+    {
+      int c, r;
 
-        natural(dock[i], &c, &r);
-        fixed_rows += r;
-      }
-  if (ndock > fixed_rows)
-    fixed_rows++;               /* a line of the review window at least */
+      if (dock_index(dock[i]) <= 2)
+        {
+          natural(dock[i], &c, &r);
+          /* In two columns the dashboard is beside the message lines. */
+          if (!two || dock_index(dock[i]) == 0)
+            fixed_rows += r;
+        }
+      else if (is_review(dock[i]))
+        nrev++;
+    }
+  if (nrev)
+    fixed_rows += REVIEW_MIN;
 
   P = 0;
   if (npics)
@@ -1796,15 +1872,13 @@ static void layout(void)
       if (P < 4)
         P = R < 8 ? R : 4;
     }
-
   if (local)
     add_region(local, 0, 0, 2 * P, P, REG_PICTURE);
   if (map)
     add_region(map, local ? 2 * P + 1 : 0, 0, 2 * P, P, REG_PICTURE);
 
-  /* The dock: below the pictures, in two columns when there is room for
-   * two 80 column windows; and beside them, when the terminal is wider
-   * than the pictures, a column for the player list. */
+  /* Beside the pictures, when the terminal is wider than they are: a
+   * column for the player list. */
   memset(&side, 0, sizeof(side));
   if (npics)
     {
@@ -1813,88 +1887,73 @@ static void layout(void)
       side.col = used + 1;
       side.cols = C - used - 1;
       side.rows = P;
-      if (side.cols < 30)
+      if (side.cols < 40)
         side.cols = 0;
     }
-  left.col = 0;
-  left.row = P;
-  left.rows = R - P;
-  left.used = 0;
-  if (C >= 2 * 80 + 1 && npics == 2)
+  /* Below the pictures, one column, or two from 150 wide: the
+   * dashboard and the reviews on the left, the message lines and the
+   * player list on the right. */
+  memset(&left, 0, sizeof(left));
+  memset(&right, 0, sizeof(right));
+  left.row = right.row = P;
+  left.rows = right.rows = R - P;
+  if (two)
     {
-      left.cols = 2 * P < 80 ? C / 2 : 2 * P;
+      left.cols = C / 2;
       right.col = left.cols + 1;
       right.cols = C - left.cols - 1;
     }
   else
-    {
-      left.cols = C;
-      right.col = right.cols = 0;
-    }
-  right.row = P;
-  right.rows = R - P;
-  right.used = 0;
+    left.cols = C;
 
   for (i = 0; i < ndock; i++)
     {
       struct term_window *w = dock[i];
-      int c, r, idx = dock_index(w), placed = 0;
+      int c, r, idx = dock_index(w);
 
       natural(w, &c, &r);
-      if (idx == 0)             /* the dashboard */
-        placed = stack(&left, w, r, r);
-      else if (idx <= 2)        /* warnings, the message line */
-        placed = stack(right.cols ? &right : &left, w, r, 1);
-      else if (is_named(w, "player"))
+      if (idx == 0)
         {
-          if (side.cols && side.rows - side.used >= 6)
-            placed = stack(&side, w, r, 6);
-          else if (right.cols && right.rows - right.used >= 6)
-            placed = stack(&right, w, r, 6);
-          else
-            placed = stack(&left, w, r, 6);
+          if (!stack(&left, w, r, r))
+            missed[nmissed++] = w;
+        }
+      else if (idx <= 2)
+        {
+          if (!stack(two ? &right : &left, w, r, 1))
+            missed[nmissed++] = w;
+        }
+      else if (is_named(w, "player") && side.cols)
+        {
+          if (r < PLAYER_MIN)
+            r = PLAYER_MIN;
+          if (!stack(&side, w, r < side.rows ? r : side.rows, PLAYER_MIN))
+            missed[nmissed++] = w;
+        }
+      else if (two && is_named(w, "player"))
+        rcol[nr++] = w;
+      else
+        lcol[nl++] = w;
+    }
+  fill_column(&left, lcol, nl, missed, &nmissed);
+  fill_column(&right, rcol, nr, missed, &nmissed);
+  for (i = 0; i < nmissed; i++)
+    {
+      struct term_window *w = missed[i];
+
+      /* No room.  A window never seen yet is put away, as if its toggle
+       * key had been pressed, so that the key brings it back as a popup;
+       * one already seen becomes a popup. */
+      if (!w->seen)
+        {
+          w->mapped = 0;
+          fprintf(stderr, "termwindow: no room for %s, put away\n",
+                  w->name);
         }
       else
-        {
-          /* Reviews share what the column has left, the player list
-           * keeping its own place. */
-          struct column *col = &left;
-          int later = 0;
-
-          for (int j = i + 1; j < ndock; j++)
-            if (dock_index(dock[j]) > 2 && !is_named(dock[j], "player"))
-              later++;
-          if (right.cols && right.rows - right.used > left.rows - left.used)
-            col = &right;
-          {
-            int room = col->rows - col->used;
-            int give = later ? room / (later + 1) : room;
-
-            if (give > r)
-              give = r;
-            if (give < 1)
-              give = 1;
-            placed = stack(col, w, give, 1);
-          }
-        }
-      if (!placed)
-        {
-          /* No room on a small terminal.  A window that has never been
-           * seen is put away, as if its toggle key had been pressed, so
-           * that the key brings it back as a popup; one already seen
-           * becomes a popup. */
-          if (!w->seen)
-            {
-              w->mapped = 0;
-              fprintf(stderr, "termwindow: no room for %s, unmapped\n",
-                      w->name);
-            }
-          else
-            popups[npopups++] = w;
-        }
+        popups[npopups++] = w;
     }
 
-  /* Everything else mapped is a popup, most recently mapped on top. */
+/* Everything else mapped is a popup, most recently mapped on top. */
   for (i = 0; i < nwins; i++)
     if (is_popup(wins[i]) && npopups < MAX_WINDOWS)
       popups[npopups++] = wins[i];
@@ -2372,6 +2431,28 @@ static void draw_text_region(struct region *g)
     }
 }
 
+/* The session log gets the layout whenever it changes. */
+static void log_layout(void)
+{
+  static char last[2048];
+  char now[2048];
+  size_t o = 0;
+
+  o += (size_t) snprintf(now + o, sizeof(now) - o, "%dx%d", scr_cols,
+                         scr_rows);
+  for (int i = 0; i < nregions && o < sizeof(now) - 64; i++)
+    o += (size_t) snprintf(now + o, sizeof(now) - o, " %s%s@%d,%d+%dx%d",
+                           regions[i].kind == REG_PICTURE ? "pic:" :
+                           regions[i].kind == REG_POPUP ? "pop:" : "",
+                           regions[i].win->name, regions[i].col,
+                           regions[i].row, regions[i].cols, regions[i].rows);
+  if (strcmp(now, last) != 0)
+    {
+      fprintf(stderr, "termwindow: layout %s\n", now);
+      memcpy(last, now, sizeof(last));
+    }
+}
+
 static void compose(void)
 {
   size_t fn, on;
@@ -2398,6 +2479,7 @@ static void compose(void)
   fstride = scr_cols * frame_sx * 3;
 
   layout();
+  log_layout();
   for (int i = 0; i < nregions; i++)
     {
       if (regions[i].kind == REG_PICTURE)
