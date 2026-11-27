@@ -880,7 +880,7 @@ void entrywindow(int *team, int *s_type)
   time_t  request_time;
   time_t  quittime = 120;
   time_t  lasttime = -1;
-  time_t  elapsed;
+  time_t  elapsed = 0;
   static int previous_team = -1;
   static int previous_ship = -1;
 
