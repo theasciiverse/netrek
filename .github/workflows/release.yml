@@ -1,0 +1,120 @@
+# Builds Netrek for the Asciiverse catalog: one archive per target, named
+# netrek-<target>.tar.gz, plus a SHA256SUMS file, attached to a GitHub
+# release (hub/catalog/SCHEMA.md, release.source = "github"). Each archive
+# is asciiverse/build.sh's av-build/netrek/: the menu (netrek), the client,
+# the server, the pictures, the sounds, the notes and the licences.
+#
+# Tags look like v3.3.4-av.1: our build of Netrek Client COW 3.3.4 with the
+# Vanilla server 2.20.0. Linux only, glibc, built on Ubuntu 22.04 so it
+# runs on glibc 2.35 and newer; libpng, chafa and GLib are linked into the
+# client and GNU dbm into the server (STATIC=1), so the programs need only
+# libc, libm and libcrypt, and libasound is loaded at run time for sound.
+# No macOS yet; no Windows, as the server needs SysV shared memory and fork.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "existing tag to build and release"
+        required: true
+
+env:
+  ID: netrek
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Libraries
+        # static archives of libpng, chafa, GLib and GNU dbm; ALSA's headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool pkg-config \
+            libpng-dev zlib1g-dev libchafa-dev libglib2.0-dev libpcre2-dev \
+            libgdbm-dev libasound2-dev
+
+      - name: Build
+        run: |
+          STATIC=1 sh asciiverse/build.sh
+          cd av-build/netrek
+          ls -R | head -40
+          # libc, libm and libcrypt only, in every program
+          bad=0
+          for f in $(find . -type f -perm -u+x); do
+            file "$f" | grep -q ELF || continue
+            if ldd "$f" | grep -v -E 'linux-vdso|ld-linux|libc\.so|libm\.so|libmvec\.so|libcrypt\.so'; then
+              echo "$f links more than it should"; bad=1
+            fi
+          done
+          exit $bad
+
+      - name: Smoke test
+        # Play here in a 100x30 pseudo-terminal, silent, with a name ready:
+        # the server starts, the client connects and reaches the team screen
+        run: |
+          export HOME="$RUNNER_TEMP/home" XDG_STATE_HOME="$RUNNER_TEMP/state"
+          export NETREK_ALSA_DEVICE=null
+          mkdir -p "$HOME" "$XDG_STATE_HOME/netrek"
+          echo "Smoke smoketest12" > "$XDG_STATE_HOME/netrek/login"
+          script -qec "stty cols 100 rows 30; timeout 40 av-build/netrek/netrek --play" \
+            /dev/null </dev/null >smoke.out 2>&1 || true
+          logs="$XDG_STATE_HOME/netrek/logs"
+          tail -20 "$logs"/netrek-*.log
+          grep -a -q 'netrekd listening' "$logs"/netrek-*.log
+          grep -a -v '^|' "$logs"/client-*.log | tail -20
+          grep -a -q '^connected' "$logs"/client-*.log
+          grep -a -q 'state outfit' "$logs"/client-*.log
+          # and no server left behind
+          ! pgrep -x netrekd
+
+      - name: Package for av
+        run: |
+          mkdir -p dist
+          tar -czf "dist/$ID-${{ matrix.target }}.tar.gz" -C av-build/netrek .
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  release:
+    needs: [build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Netrek $TAG" \
+                 --notes "Netrek, the team space battle game, in the terminal: Netrek Client COW 3.3.4 with a terminal window layer of its own, and the Vanilla server 2.20.0 with robots, to play here, host for the local network, or join a game. Built for the Asciiverse catalog; Linux x86-64 and ARM64. See PATCHES.md."
+          gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber

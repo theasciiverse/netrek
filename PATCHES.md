@@ -146,7 +146,14 @@ whether to do that is David's call.
 - **Build** (`asciiverse/build.sh`): the client with the term backend
   and the server, each in a copy of the tree, into `av-build/netrek/`.
   `CHAFA=0` builds without chafa. The sounds go in `sounds/` beside
-  the client.
+  the client. `STATIC=1` builds as the release does: libpng, chafa and
+  GLib linked into the client and GNU dbm into the server, so the
+  programs need only libc, libm and libcrypt.
+- **Release** (`.github/workflows/release.yml`): a tag such as
+  `v3.3.4-av.1` builds Linux x86-64 and ARM64 on Ubuntu 22.04 (glibc
+  2.35 and newer), checks that Play here starts the server and reaches
+  the team screen, and attaches `netrek-<target>.tar.gz` and
+  `SHA256SUMS` to the release.
 
 ## Licence
 
@@ -154,8 +161,10 @@ The client and the server keep Netrek's own permission notice
 (`copyright.h`, `server/include/copyright.h`). The terminal build links
 `term/av_*.c`, which are GPL-2.0-or-later, and chafa, which is
 LGPL-3.0-or-later, so the `netrek-client` in the Asciiverse archive is
-distributed under GPL-3.0-or-later (`LICENSES/GPL-3.0.txt`). The X11
-and SDL2 builds are not affected.
+distributed under GPL-3.0-or-later (`LICENSES/GPL-3.0.txt`); the
+release's server links GNU dbm, GPL-3.0-or-later, so it is too. The
+archive carries the licence texts and notices of everything linked in
+(`asciiverse/licenses/`). The X11 and SDL2 builds are not affected.
 
 ## Left out
 
