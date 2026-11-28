@@ -33,6 +33,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <limits.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -2384,6 +2385,7 @@ struct ptext {
   const struct term_item *t;
   const struct term_window *win;
   int ax, ay, depth, paper_picture;
+  int pax, pay, col, first, last, shift;  /* placement, in picture_text */
 };
 
 static struct ptext *ptexts;
@@ -2592,6 +2594,27 @@ static void picture_lines(const struct region *g, struct term_window *w)
 static void sprite_anchor(const struct region *g, struct term_window *w,
                           int *ax, int *ay);
 
+/* Whether len cells from column c of picture row r are free, as far as
+ * the picture goes: text longer than the picture is wide is cut at its
+ * edge. */
+static int span_free(const struct region *g, int r, int c, int len)
+{
+  if (c < 0 || c >= g->pcols || r < 0 || r >= g->prows)
+    return 0;
+  if (c + len > g->pcols)
+    len = g->pcols - c;
+  for (int k = 0; k < len; k++)
+    if (occupied[r * g->pcols + c + k])
+      return 0;
+  return 1;
+}
+
+/* The same, the whole span inside the picture. */
+static int span_fits(const struct region *g, int r, int c, int len)
+{
+  return c + len <= g->pcols && span_free(g, r, c, len);
+}
+
 static void picture_text(const struct region *g, struct term_window *root)
 {
   size_t need = (size_t) g->pcols * g->prows;
@@ -2619,25 +2642,71 @@ static void picture_text(const struct region *g, struct term_window *root)
         occupied[r * g->pcols + c] = 1;
   qsort(ptexts, (size_t) nptexts, sizeof(*ptexts), ptext_cmp);
 
+  /* Where each text would go, trimmed of its spaces. */
+  for (int i = 0; i < nptexts; i++)
+    {
+      struct ptext *p = &ptexts[i];
+      const struct term_item *t = p->t;
+
+      p->pax = p->ax;
+      p->pay = p->ay;
+      if (p->depth == 0)
+        sprite_anchor(g, root, &p->pax, &p->pay);
+      p->col = (int) ((long) p->pax * g->pcols / root->width);
+      p->first = 0;
+      p->last = t->len - 1;
+      p->shift = 0;
+      while (p->first <= p->last && t->text[p->first] == ' ')
+        p->first++;
+      while (p->last >= p->first && t->text[p->last] == ' ')
+        p->last--;
+    }
+  /* Text drawn straight on the picture that would run past its right
+   * edge moves left, as far as the edge allows: the picture has fewer
+   * columns than the game's font gives it in X11.  Lines with one left
+   * edge (the help on the login screen) move together, staying a block. */
+  for (int i = 0; i < nptexts; i++)
+    {
+      struct ptext *p = &ptexts[i];
+      int over = 0, room = INT_MAX;
+
+      if (p->depth != 0 || p->first > p->last || p->shift ||
+          p->col + p->last < g->pcols)
+        continue;
+      for (int j = 0; j < nptexts; j++)
+        {
+          struct ptext *q = &ptexts[j];
+
+          if (q->depth != 0 || q->win != p->win || q->ax != p->ax ||
+              q->first > q->last)
+            continue;
+          if (q->col + q->last - (g->pcols - 1) > over)
+            over = q->col + q->last - (g->pcols - 1);
+          if (q->col + q->first < room)
+            room = q->col + q->first;
+        }
+      if (over > room)
+        over = room;
+      for (int j = 0; j < nptexts; j++)
+        {
+          struct ptext *q = &ptexts[j];
+
+          if (q->depth == 0 && q->win == p->win && q->ax == p->ax)
+            q->shift = over > 0 ? over : -1;
+        }
+    }
+
   for (int i = 0; i < nptexts; i++)
     {
       const struct ptext *p = &ptexts[i];
       const struct term_item *t = p->t;
-      int pax = p->ax, pay = p->ay, ay, col;
-
-      if (p->depth == 0)
-        sprite_anchor(g, root, &pax, &pay);
-      ay = pay + W_Textheight / 2;
-      col = (int) ((long) pax * g->pcols / root->width);
+      int ay = p->pay + W_Textheight / 2;
+      int col = p->col - (p->shift > 0 ? p->shift : 0);
       int row = (int) ((long) ay * g->prows / root->height);
-      int first = 0, last = t->len - 1, r, placed = -1;
+      int first = p->first, last = p->last, r, placed = -1;
 
       if (ay < 0 || ay >= root->height || col >= g->pcols)
         continue;
-      while (first <= last && t->text[first] == ' ')
-        first++;
-      while (last >= first && t->text[last] == ' ')
-        last--;
       if (first > last)
         continue;
       /* Lines of text that follow each other (the same window, the same
@@ -2653,31 +2722,49 @@ static void picture_text(const struct region *g, struct term_window *root)
             row = lastrow + 1;
         }
       for (r = row; r < g->prows && r <= row + 3 && placed < 0; r++)
+        if (span_free(g, r, col + first, last - first + 1))
+          placed = r;
+      /* Nowhere free as it stands: slide it along a row, by no more than
+       * its own length, to a gap it fits (a heading that would run into
+       * a team box, a label off the edge). */
+      if (placed < 0 && last - first + 1 <= g->pcols)
         {
-          int free_row = 1;
+          int len = last - first + 1;
 
-          for (int k = first; k <= last && free_row; k++)
-            {
-              int c = col + k;
-
-              if (c >= 0 && c < g->pcols && occupied[r * g->pcols + c])
-                free_row = 0;
-            }
-          if (free_row)
-            placed = r;
+          for (r = row; r < g->prows && r <= row + 3 && placed < 0; r++)
+            for (int d = 1; d <= len && placed < 0; d++)
+              {
+                if (span_fits(g, r, col + first - d, len))
+                  {
+                    col -= d;
+                    placed = r;
+                  }
+                else if (span_fits(g, r, col + first + d, len))
+                  {
+                    col += d;
+                    placed = r;
+                  }
+              }
         }
       /* No free row near: its own row, cut short at what is in the way
        * (a team name a little wider than its box at a small size). */
       if (placed < 0 && row < g->prows)
         {
-          int k;
+          int k = first, k2 = first, col2 = p->col;
 
-          for (k = first; k <= last; k++)
+          while (k <= last && (col + k < 0 || col + k >= g->pcols ||
+                               !occupied[row * g->pcols + col + k]))
+            k++;
+          /* Moved off the right edge, it may have moved into something;
+           * where the game put it may show more. */
+          while (col2 != col && k2 <= last &&
+                 (col2 + k2 < 0 || col2 + k2 >= g->pcols ||
+                  !occupied[row * g->pcols + col2 + k2]))
+            k2++;
+          if (k2 > k)
             {
-              int c = col + k;
-
-              if (c >= 0 && c < g->pcols && occupied[row * g->pcols + c])
-                break;
+              k = k2;
+              col = col2;
             }
           if (k == first)
             continue;
