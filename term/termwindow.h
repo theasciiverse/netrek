@@ -104,4 +104,7 @@ struct term_ocell {
 };
 void term_overlay_submit(const struct term_ocell *cells, int cols, int rows);
 
+/* Before the server list runs the chosen game in its place. */
+void term_hand_over(void);
+
 #endif /* _h_termwindow */

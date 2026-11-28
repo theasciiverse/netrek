@@ -20,8 +20,11 @@ rules and the network protocol are untouched.
 
 COW draws through `Wlib.h`, a window layer of about fifty functions
 with backends for X11, SDL2 and Win32. `term/` is a fourth, for text
-terminals, chosen with `./configure --with-backend=term`. No game code
-changed. It is written in COW's style so it could be offered upstream;
+terminals, chosen with `./configure --with-backend=term`. Game code
+changed in one place, `parsemeta.c`, under `HAVE_TERM`: the server list
+starts the chosen game in its own place rather than beside it (two
+clients cannot share one screen and keyboard), with the same defaults
+file (`-r`). It is written in COW's style so it could be offered upstream;
 whether to do that is David's call.
 
 - **`term/av_*.c`: Aftershock's terminal frontend**, copied from
@@ -105,7 +108,9 @@ whether to do that is David's call.
     Robots come in until each team has four ships and leave as people
     join. When you quit, the server stops.
   - **Host**: the same game, open to the local network on port 2592,
-    with this machine's addresses on screen for friends.
+    with this machine's addresses on screen for friends (not those of
+    Docker or virtual machine bridges). Friends' Server list finds it
+    as "Name's game", unless you have written your own `etc/comment`.
   - **Join**: a server by name or address (`host` or `host:port`).
     When a game cannot start (no answer, no such server, a server
     that turns you away), the menu says why under its items.

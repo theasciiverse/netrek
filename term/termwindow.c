@@ -3556,7 +3556,8 @@ static void show_tail(void)
   (void) i;
 }
 
-static void term_end(void)
+/* The terminal as it was found. */
+static void term_release(void)
 {
   if (render_on)
     {
@@ -3566,7 +3567,19 @@ static void term_end(void)
         backend->shutdown();
     }
   av_term_restore();
+}
+
+static void term_end(void)
+{
+  term_release();
   show_tail();
+}
+
+/* A terminal shows one game at a time: the game chosen in the server
+ * list replaces the list in this process, and has the terminal from it. */
+void term_hand_over(void)
+{
+  term_release();
 }
 
 static const av_keys_sink sink = {

@@ -35,6 +35,10 @@
 #include "newwin.h"
 
 #include "parsemeta.h"
+#ifdef HAVE_TERM
+#include "term/termwindow.h"
+extern char *deffile;
+#endif
 
 #ifdef WIN32 /* socket garbage in case the client is not running on NT */
 #define read(f,b,l) recv(f,b,l,0)
@@ -1172,16 +1176,33 @@ static int chose(int which, unsigned char key)
     recordings++;
 #endif
 
-  if ((pid = fork()) == 0) {
-    char *args[16];
+#ifdef HAVE_TERM
+  /* in a terminal the game takes the list's place, as two clients
+     cannot share one screen and keyboard */
+  term_hand_over();
+  pid = 0;
+#else
+  pid = fork();
+#endif
+  if (pid == 0) {
+    char *args[18];
     char scale[16];
 #ifdef RECORDGAME
     char record[PATH_MAX];
 #endif
     int argc = 0;
 
+#ifndef HAVE_TERM
     setpgid(0, 0);
+#endif
     args[argc++] = program;
+#ifdef HAVE_TERM
+    /* the same defaults file, name and options */
+    if (deffile != NULL) {
+      args[argc++] = "-r";
+      args[argc++] = deffile;
+    }
+#endif
     args[argc++] = "--server";
     args[argc++] = serverName;
     if (xtrekPort != DEFAULT_PORT) {
