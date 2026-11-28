@@ -107,6 +107,8 @@ whether to do that is David's call.
   - **Host**: the same game, open to the local network on port 2592,
     with this machine's addresses on screen for friends.
   - **Join**: a server by name or address (`host` or `host:port`).
+    When a game cannot start (no answer, no such server, a server
+    that turns you away), the menu says why under its items.
   - The server we start shows a card of the terminal's controls as its
     message of the day, on the team screen, in place of the shipped
     sample; a motd you have edited in the state folder stays yours.

@@ -799,6 +799,57 @@ static int write_session_rc(const char *rc, int with_pass)
 }
 
 /* with_pass: log in with the password made for our own server. */
+/* Shown under the menu after a session that ended badly. */
+static char menu_note[160];
+
+/* Why the client gave up, from the last lines it wrote to its log:
+ * "Connection refused", a server's "Sorry, but you cannot play xtrek
+ * now.  Try again later.", and the like. */
+static void client_reason(const char *log, const char *server)
+{
+  char buf[4096], *line[4], *p;
+  FILE *f = fopen(log, "r");
+  long size;
+  size_t n;
+  int k = 0;
+
+  menu_note[0] = 0;
+  if (!f)
+    return;
+  if (fseek(f, 0, SEEK_END) == 0 && (size = ftell(f)) > 0)
+    {
+      n = size > (long) sizeof(buf) - 1 ? sizeof(buf) - 1 : (size_t) size;
+      fseek(f, size - (long) n, SEEK_SET);
+      n = fread(buf, 1, n, f);
+      buf[n] = 0;
+      /* the last meaningful lines, newest first */
+      while (k < 4 && (p = strrchr(buf, '\n')) != NULL)
+        {
+          char *l = p + 1;
+
+          *p = 0;
+          if (!*l || !strncmp(l, "termwindow:", 11) || !strncmp(l, "| ", 2) ||
+              !strcmp(l, "|") || !strcmp(l, "connection failed") ||
+              !strncmp(l, "reading defaults file", 21))
+            continue;
+          line[k++] = l;
+        }
+    }
+  fclose(f);
+  if (!k)
+    return;
+  if ((p = strstr(line[0], "failed in connect: ")) != NULL)
+    snprintf(menu_note, sizeof(menu_note), "%s did not answer: %s.",
+             server, p + 19);
+  else if (!strncmp(line[0], "unable to resolve hostname", 26))
+    snprintf(menu_note, sizeof(menu_note), "No server called %s was found.",
+             server);
+  else if (k > 1 && !strcmp(line[0], "Try again later."))
+    snprintf(menu_note, sizeof(menu_note), "%.100s Try again later.", line[1]);
+  else
+    snprintf(menu_note, sizeof(menu_note), "%.140s", line[0]);
+}
+
 static int run_client(char *const extra[], int with_pass)
 {
   char client[PATH_MAX], rc[PATH_MAX], log[PATH_MAX];
@@ -853,6 +904,18 @@ static int run_client(char *const extra[], int with_pass)
     ;
   signal(SIGINT, SIG_DFL);
   logmsg("client ended, status %d", status);
+  menu_note[0] = 0;
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+    {
+      const char *server = "The server";
+
+      for (int i = 0; extra[i] && extra[i + 1]; i++)
+        if (!strcmp(extra[i], "--server"))
+          server = extra[i + 1];
+      client_reason(log, server);
+      if (menu_note[0])
+        logmsg("shown: %s", menu_note);
+    }
   snprintf(rc, sizeof(rc), "%s/session.rc", statedir);
   unlink(rc);
   return status;
@@ -1094,8 +1157,9 @@ int main(int argc, char **argv)
     {
       int k;
 
-      draw_menu(sel, NULL);
+      draw_menu(sel, menu_note);
       k = read_key();
+      menu_note[0] = 0;
       if (k < 0 || k == 'q' || k == 27)
         break;
       if (k == KEY_UP)
