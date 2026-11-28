@@ -398,18 +398,22 @@ static void draw_menu(int sel, const char *note)
   fflush(stdout);
 }
 
-/* A line of text typed at (row, col); 0 on Enter, -1 on Escape. */
+/* A line of text typed at (row, col); 0 on Enter, -1 on Escape.  Text
+ * already in buf is a suggestion, shown selected: Enter takes it, a
+ * letter typed replaces it, Backspace edits it. */
 static int read_line(int row, int col, const char *prompt, char *buf,
                      size_t cap)
 {
   size_t n = strlen(buf);
+  int suggested = n > 0;
 
   for (;;)
     {
       int k;
 
       at(row, col);
-      printf("\033[K" INK "%s" GOLD "%s" RESET "\033[?25h", prompt, buf);
+      printf("\033[K" INK "%s" GOLD "%s%s" RESET "\033[?25h", prompt,
+             suggested ? "\033[7m" : "", buf);
       fflush(stdout);
       k = read_key();
       if (k == '\r' || k == '\n')
@@ -419,6 +423,9 @@ static int read_line(int row, int col, const char *prompt, char *buf,
           printf("\033[?25l");
           return -1;
         }
+      if (suggested && k >= 32 && k < 127)
+        buf[n = 0] = 0;
+      suggested = 0;
       if ((k == 127 || k == 8) && n > 0)
         buf[--n] = 0;
       else if (k >= 32 && k < 127 && n + 1 < cap)
@@ -679,6 +686,29 @@ static int prepare_server(int lan)
   /* Never listed on the public metaservers. */
   snprintf(path, sizeof(path), "%s/metaservers", srvetc);
   write_text(path, "# Not listed on any metaserver.\n");
+  /* The name a hosted game has in the Server list of friends on the
+   * network: the player's, in place of the shipped "Unnamed Vanilla
+   * Server"; a comment of your own stays. */
+  if (lan)
+    {
+      char *old, game[64];
+      size_t j = 0;
+
+      snprintf(path, sizeof(path), "%s/comment", srvetc);
+      old = read_small(path);
+      if (!old || !strncmp(old, "Unnamed Vanilla Server", 22) ||
+          strstr(old, "'s game\n"))
+        {
+          /* commas separate the fields of the server's reply */
+          for (const char *c = login_name[0] ? login_name : "Someone";
+               *c && j < 40; c++)
+            if (*c != ',')
+              game[j++] = *c;
+          snprintf(game + j, sizeof(game) - j, "'s game\n");
+          write_text(path, game);
+        }
+      free(old);
+    }
   snprintf(path, sizeof(path), "%s/ports", srvetc);
   if (lan)
     snprintf(ports, sizeof(ports),
@@ -862,7 +892,8 @@ static int run_client(char *const extra[], int with_pass)
   snprintf(log, sizeof(log), "%s/client-%s.log", logdir, stamp);
   if (write_session_rc(rc, with_pass) < 0)
     snprintf(rc, sizeof(rc), "%s/netrekrc", statedir);
-  argv[n++] = "netrek-client";
+  /* By its path: the server list runs the game it is given as this. */
+  argv[n++] = client;
   argv[n++] = "-r";
   argv[n++] = rc;
   for (int i = 0; extra[i] && n < 22; i++)
@@ -924,6 +955,21 @@ static int run_client(char *const extra[], int with_pass)
 /* ------------------------------------------------------------------ */
 /* the menu's choices */
 
+/* Interfaces that lead only to containers and virtual machines on this
+ * computer (Docker, libvirt, LXC), whose addresses are no use to a
+ * friend. */
+static int bridge_only(const char *name)
+{
+  static const char *const prefix[] = {
+    "docker", "br-", "veth", "virbr", "lxcbr", "lxdbr", "cni", "podman"
+  };
+
+  for (size_t i = 0; i < sizeof(prefix) / sizeof(prefix[0]); i++)
+    if (!strncmp(name, prefix[i], strlen(prefix[i])))
+      return 1;
+  return 0;
+}
+
 static int play_local(int lan)
 {
   char *args[12];
@@ -979,12 +1025,15 @@ static int play_local(int lan)
               char ip[INET_ADDRSTRLEN];
 
               if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET ||
-                  (i->ifa_flags & IFF_LOOPBACK))
+                  (i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP) ||
+                  bridge_only(i->ifa_name))
                 continue;
               inet_ntop(AF_INET,
                         &((struct sockaddr_in *) i->ifa_addr)->sin_addr, ip,
                         sizeof(ip));
-              snprintf(addr[na], sizeof(addr[na]), CYAN "    %s", ip);
+              snprintf(addr[na], sizeof(addr[na]), CYAN "    %s%s", ip,
+                       strncmp(i->ifa_name, "tailscale", 9) ? "" :
+                       DIM "   (Tailscale)");
               l[k++] = addr[na++];
             }
           freeifaddrs(ifa);
