@@ -89,6 +89,17 @@ make install >install.log 2>&1 || { tail -40 install.log; exit 1; }
 mkdir -p "$out/server"
 cp -R "$build/server-install/bin" "$build/server-install/lib" \
       "$build/server-install/etc" "$out/server/"
+# make install links bin/netrekd to lib/newstartd by its absolute path,
+# which would point nowhere once the folder is moved: relative links.
+find "$out/server" -type l | while read -r link; do
+  target=$(readlink "$link")
+  case $target in
+  "$build/server-install"/*)
+    inner=$out/server/${target#"$build/server-install"/}
+    ln -sfn "$(realpath -m --relative-to="$(dirname "$link")" "$inner")" "$link" ;;
+  /*) echo "absolute link outside the server: $link -> $target" >&2; exit 1 ;;
+  esac
+done
 
 # The menu.
 echo "menu..."

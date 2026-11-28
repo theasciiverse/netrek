@@ -65,17 +65,31 @@ jobs:
               echo "$f links more than it should"; bad=1
             fi
           done
+          # links inside the folder, relative, so it can be moved
+          if find . -type l -lname '/*' | grep .; then
+            echo "absolute links"; bad=1
+          fi
           exit $bad
 
-      - name: Smoke test
-        # Play here in a 100x30 pseudo-terminal, silent, with a name ready:
-        # the server starts, the client connects and reaches the team screen
+      - name: Package for av
         run: |
+          mkdir -p dist
+          tar -czf "dist/$ID-${{ matrix.target }}.tar.gz" -C av-build/netrek .
+          ls -l dist
+
+      - name: Smoke test
+        # The archive unpacked elsewhere, as av installs it, then Play here
+        # in a 100x30 pseudo-terminal, silent, with a name ready: the
+        # server starts, the client connects and reaches the team screen
+        run: |
+          rm -rf av-build/netrek
+          mkdir -p "$RUNNER_TEMP/install"
+          tar -xzf "dist/$ID-${{ matrix.target }}.tar.gz" -C "$RUNNER_TEMP/install"
           export HOME="$RUNNER_TEMP/home" XDG_STATE_HOME="$RUNNER_TEMP/state"
           export NETREK_ALSA_DEVICE=null
           mkdir -p "$HOME" "$XDG_STATE_HOME/netrek"
           echo "Smoke smoketest12" > "$XDG_STATE_HOME/netrek/login"
-          script -qec "stty cols 100 rows 30; timeout 40 av-build/netrek/netrek --play" \
+          script -qec "stty cols 100 rows 30; timeout 40 $RUNNER_TEMP/install/netrek --play" \
             /dev/null </dev/null >smoke.out 2>&1 || true
           logs="$XDG_STATE_HOME/netrek/logs"
           tail -20 "$logs"/netrek-*.log
@@ -85,12 +99,6 @@ jobs:
           grep -a -q 'state outfit' "$logs"/client-*.log
           # and no server left behind
           ! pgrep -x netrekd
-
-      - name: Package for av
-        run: |
-          mkdir -p dist
-          tar -czf "dist/$ID-${{ matrix.target }}.tar.gz" -C av-build/netrek .
-          ls -l dist
 
       - uses: actions/upload-artifact@v4
         with:
