@@ -35,6 +35,13 @@ static=${STATIC:-0}
 rm -rf "$out"
 mkdir -p "$build" "$out"
 
+# Homebrew's libtool calls itself glibtoolize; autogen.sh asks for libtoolize
+if [ "$(uname -s)" = Darwin ] && ! command -v libtoolize >/dev/null; then
+  mkdir -p "$build/bin"
+  ln -sf "$(command -v glibtoolize)" "$build/bin/libtoolize"
+  PATH="$build/bin:$PATH"
+fi
+
 # The client, in a copy of the tree so the repository stays clean.
 echo "client..."
 rm -rf "$build/client"
@@ -75,16 +82,27 @@ sh autogen.sh >autogen.log 2>&1 || { tail -20 autogen.log; exit 1; }
 serverld=
 if [ "$static" = 1 ]; then
   # A folder holding only libgdbm.a, searched first, so -lgdbm takes it.
-  gdbm=$(${CC:-cc} -print-file-name=libgdbm.a)
+  if [ "$(uname -s)" = Darwin ]; then
+    gdbm=$(brew --prefix gdbm)/lib/libgdbm.a
+  else
+    gdbm=$(${CC:-cc} -print-file-name=libgdbm.a)
+  fi
   [ -f "$gdbm" ] || { echo "no libgdbm.a" >&2; exit 1; }
   mkdir -p "$build/static"
   ln -sf "$gdbm" "$build/static/libgdbm.a"
   serverld="-L$build/static"
+  if [ "$(uname -s)" = Darwin ]; then
+    # Homebrew's gdbm speaks through gettext's libintl
+    LIBS="$(brew --prefix gettext)/lib/libintl.a -liconv -framework CoreFoundation ${LIBS:-}"
+    export LIBS
+  fi
 fi
 LDFLAGS="$serverld ${LDFLAGS:-}" \
   ./configure --prefix="$build/server-install" >configure.log 2>&1 \
   || { tail -40 configure.log; exit 1; }
-make -j "$jobs" >make.log 2>&1 || { tail -40 make.log; exit 1; }
+# serially on macOS: the server's "make depend" races there under -j
+sjobs=$jobs; [ "$(uname -s)" = Darwin ] && sjobs=1
+make -j "$sjobs" >make.log 2>&1 || { tail -40 make.log; exit 1; }
 make install >install.log 2>&1 || { tail -40 install.log; exit 1; }
 mkdir -p "$out/server"
 cp -R "$build/server-install/bin" "$build/server-install/lib" \
@@ -96,7 +114,7 @@ find "$out/server" -type l | while read -r link; do
   case $target in
   "$build/server-install"/*)
     inner=$out/server/${target#"$build/server-install"/}
-    ln -sfn "$(realpath -m --relative-to="$(dirname "$link")" "$inner")" "$link" ;;
+    ln -sfn "$(python3 -c 'import os,sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$inner" "$(dirname "$link")")" "$link" ;;
   /*) echo "absolute link outside the server: $link -> $target" >&2; exit 1 ;;
   esac
 done

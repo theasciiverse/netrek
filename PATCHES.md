@@ -166,6 +166,27 @@ release's server links GNU dbm, GPL-3.0-or-later, so it is too. The
 archive carries the licence texts and notices of everything linked in
 (`asciiverse/licenses/`). The X11 and SDL2 builds are not affected.
 
+## macOS (from v3.3.4-av.3)
+
+- Intel and ARM, each built on its own runner (configure runs what it
+  builds, and Homebrew's libraries are the runner's own architecture),
+  `MACOSX_DEPLOYMENT_TARGET` 11.0. libpng, GNU dbm and gettext's libintl
+  (which Homebrew's gdbm calls) are linked in from Homebrew's static
+  archives (`asciiverse/static-libs.sh` keeps zlib as the system's); the
+  workflow fails a build that links anything outside the system.
+- No chafa there (GLib does not link statically from Homebrew), so the
+  pictures are the built-in ones, and no sound (it goes through ALSA).
+- The server runs as it is: macOS has SysV shared memory and semaphores
+  (its segment fits the default 4 MB limit). `asciiverse/build.sh` points
+  autogen.sh's `libtoolize` at Homebrew's `glibtoolize`, builds the server
+  serially (its `make depend` races under `-j` there) and writes the
+  server's relative links with Python instead of GNU `realpath -m`.
+- Smoke-tested like Linux (Play here in a 100x30 pseudo-terminal through
+  BSD `script`: the server starts, the client connects and reaches the
+  team screen, and no server is left behind) on Intel; the ARM runs were
+  cut short by the runner (cancelled), so ARM is built in the release
+  run without a smoke test of its own yet.
+
 ## Left out
 
 - **Windows.** The server needs SysV shared memory and fork, so Play

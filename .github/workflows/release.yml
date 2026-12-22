@@ -9,7 +9,8 @@
 # runs on glibc 2.35 and newer; libpng, chafa and GLib are linked into the
 # client and GNU dbm into the server (STATIC=1), so the programs need only
 # libc, libm and libcrypt, and libasound is loaded at run time for sound.
-# No macOS yet; no Windows, as the server needs SysV shared memory and fork.
+# macOS Intel and ARM without chafa (PATCHES.md); no Windows, as the server
+# needs SysV shared memory and fork.
 
 name: release
 
@@ -37,6 +38,10 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
+          # configure runs what it builds, and Homebrew's libraries are the
+          # runner's own architecture, so each Mac on its own runner
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: aarch64-apple-darwin, runner: macos-15 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -46,13 +51,42 @@ jobs:
 
       - name: Libraries
         # static archives of libpng, chafa, GLib and GNU dbm; ALSA's headers
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y autoconf automake libtool pkg-config \
             libpng-dev zlib1g-dev libchafa-dev libglib2.0-dev libpcre2-dev \
             libgdbm-dev libasound2-dev
 
+      - name: Libraries (macOS)
+        # static libpng, GNU dbm and gettext from Homebrew; no chafa (GLib
+        # will not link statically there), so the pictures are the plain
+        # ones; no ALSA, so no sound
+        if: runner.os == 'macOS'
+        run: brew install autoconf automake libtool pkgconf libpng gdbm gettext
+
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          STATIC=1 CHAFA=0 sh asciiverse/build.sh
+          cd av-build/netrek
+          bad=0
+          for f in $(find . -type f -perm -u+x); do
+            file "$f" | grep -q Mach-O || continue
+            echo "$f"; otool -L "$f" | tail -n +2
+            if otool -L "$f" | tail -n +2 | grep -v -E "^\s*/(usr/lib|System/Library)/"; then
+              echo "$f links a library outside the system"; bad=1
+            fi
+          done
+          if find . -type l -lname '/*' | grep .; then
+            echo "absolute links"; bad=1
+          fi
+          exit $bad
+
       - name: Build
+        if: runner.os == 'Linux'
         run: |
           STATIC=1 sh asciiverse/build.sh
           cd av-build/netrek
@@ -78,6 +112,7 @@ jobs:
           ls -l dist
 
       - name: Smoke test
+        if: runner.os == 'Linux'
         # The archive unpacked elsewhere, as av installs it, then Play here
         # in a 100x30 pseudo-terminal, silent, with a name ready: the
         # server starts, the client connects and reaches the team screen
@@ -100,13 +135,44 @@ jobs:
           # and no server left behind
           ! pgrep -x netrekd
 
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        # as on Linux, through BSD script, perl sending the TERM that
+        # timeout sends there
+        run: |
+          rm -rf av-build/netrek
+          mkdir -p "$RUNNER_TEMP/install"
+          tar -xzf "dist/$ID-${{ matrix.target }}.tar.gz" -C "$RUNNER_TEMP/install"
+          export HOME="$RUNNER_TEMP/home" XDG_STATE_HOME="$RUNNER_TEMP/state"
+          mkdir -p "$HOME" "$XDG_STATE_HOME/netrek"
+          echo "Smoke smoketest12" > "$XDG_STATE_HOME/netrek/login"
+          cat > "$RUNNER_TEMP/term.pl" <<'PL'
+          my $p = fork; exec @ARGV unless $p; $SIG{ALRM} = sub { kill TERM => $p }; alarm 40; waitpid $p, 0;
+          PL
+          script -q /dev/null sh -c "stty cols 100 rows 30; perl $RUNNER_TEMP/term.pl $RUNNER_TEMP/install/netrek --play" \
+            </dev/null >smoke.out 2>&1 || true
+          st="$XDG_STATE_HOME/netrek"
+          [ -d "$st/logs" ] || st="$HOME/Library/Application Support/netrek"
+          logs="$st/logs"
+          ls -la "$st" "$logs" || true
+          tail -20 "$logs"/netrek-*.log
+          grep -a -q 'netrekd listening' "$logs"/netrek-*.log
+          grep -a -v '^|' "$logs"/client-*.log | tail -20
+          grep -a -q '^connected' "$logs"/client-*.log
+          grep -a -q 'state outfit' "$logs"/client-*.log
+          sleep 2
+          ! pgrep -x netrekd
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
           path: dist/*
 
+  # a target that fails to build is left out rather than holding back the
+  # others
   release:
     needs: [build]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -124,5 +190,5 @@ jobs:
         run: |
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Netrek $TAG" \
-                 --notes "Netrek, the team space battle game, in the terminal: Netrek Client COW 3.3.4 with a terminal window layer of its own, and the Vanilla server 2.20.0 with robots, to play here, host for the local network, or join a game. Built for the Asciiverse catalog; Linux x86-64 and ARM64. See PATCHES.md."
+                 --notes "Netrek, the team space battle game, in the terminal: Netrek Client COW 3.3.4 with a terminal window layer of its own, and the Vanilla server 2.20.0 with robots, to play here, host for the local network, or join a game. Built for the Asciiverse catalog; Linux x86-64 and ARM64, macOS Intel and ARM. See PATCHES.md."
           gh release upload "$TAG" dist/* -R "$GITHUB_REPOSITORY" --clobber

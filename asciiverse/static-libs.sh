@@ -32,6 +32,10 @@ for f in $flags; do
         case $name in
         c|m|pthread|dl|rt|resolv|iconv) out="$out $f"; continue ;;
         esac
+        # macOS ships zlib only as the system's shared library
+        if [ "$(uname -s)" = Darwin ] && [ "$name" = z ]; then
+            out="$out $f"; continue
+        fi
         a=
         for d in $dirs; do
             if [ -f "$d/lib$name.a" ]; then a="$d/lib$name.a"; break; fi
