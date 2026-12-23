@@ -92,9 +92,12 @@ if [ "$static" = 1 ]; then
   ln -sf "$gdbm" "$build/static/libgdbm.a"
   serverld="-L$build/static"
   if [ "$(uname -s)" = Darwin ]; then
-    # Homebrew's gdbm speaks through gettext's libintl
+    # Homebrew's gdbm speaks through gettext's libintl; on ARM Homebrew is
+    # in /opt/homebrew, which the compiler does not search by itself
     LIBS="$(brew --prefix gettext)/lib/libintl.a -liconv -framework CoreFoundation ${LIBS:-}"
-    export LIBS
+    CPPFLAGS="-I$(brew --prefix gdbm)/include ${CPPFLAGS:-}"
+    CFLAGS="${CFLAGS:--g -O2} -I$(brew --prefix gdbm)/include"
+    export LIBS CPPFLAGS CFLAGS
   fi
 fi
 LDFLAGS="$serverld ${LDFLAGS:-}" \

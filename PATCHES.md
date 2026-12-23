@@ -166,7 +166,7 @@ release's server links GNU dbm, GPL-3.0-or-later, so it is too. The
 archive carries the licence texts and notices of everything linked in
 (`asciiverse/licenses/`). The X11 and SDL2 builds are not affected.
 
-## macOS (from v3.3.4-av.3)
+## macOS (Intel from v3.3.4-av.3, ARM from av.4)
 
 - Intel and ARM, each built on its own runner (configure runs what it
   builds, and Homebrew's libraries are the runner's own architecture),
@@ -183,9 +183,10 @@ archive carries the licence texts and notices of everything linked in
   server's relative links with Python instead of GNU `realpath -m`.
 - Smoke-tested like Linux (Play here in a 100x30 pseudo-terminal through
   BSD `script`: the server starts, the client connects and reaches the
-  team screen, and no server is left behind) on Intel; the ARM runs were
-  cut short by the runner (cancelled), so ARM is built in the release
-  run without a smoke test of its own yet.
+  team screen, and no server is left behind) on each.
+- v3.3.4-av.3 shipped Intel only: on ARM Homebrew is in /opt/homebrew,
+  which the compiler does not search, so the server missed `gdbm.h`;
+  av.4 passes gdbm's include folder to the server's configure.
 
 ## Left out
 
