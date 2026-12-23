@@ -166,11 +166,16 @@ release's server links GNU dbm, GPL-3.0-or-later, so it is too. The
 archive carries the licence texts and notices of everything linked in
 (`asciiverse/licenses/`). The X11 and SDL2 builds are not affected.
 
-## macOS (Intel from v3.3.4-av.3, ARM from av.4)
+## macOS (Intel from v3.3.4-av.3, ARM from av.5)
 
-- Intel and ARM, each built on its own runner (configure runs what it
-  builds, and Homebrew's libraries are the runner's own architecture),
-  `MACOSX_DEPLOYMENT_TARGET` 11.0. libpng, GNU dbm and gettext's libintl
+- Intel and ARM, both built on an Intel runner (ARM runners were too
+  scarce: av.3 and av.4 shipped without ARM), `MACOSX_DEPLOYMENT_TARGET`
+  11.0. ARM is cross-built (from av.5): `CC="clang -arch arm64"`,
+  `--host=aarch64-apple-darwin` for both configures (nothing the build
+  compiles is run during it), with libpng, gdbm and gettext taken from
+  Homebrew's arm64 bottles (address and sha256 from Homebrew's API) and
+  `MAC_DEPS` pointing `asciiverse/build.sh` at them; the workflow checks
+  that every program is arm64. libpng, GNU dbm and gettext's libintl
   (which Homebrew's gdbm calls) are linked in from Homebrew's static
   archives (`asciiverse/static-libs.sh` keeps zlib as the system's); the
   workflow fails a build that links anything outside the system.
@@ -183,10 +188,12 @@ archive carries the licence texts and notices of everything linked in
   server's relative links with Python instead of GNU `realpath -m`.
 - Smoke-tested like Linux (Play here in a 100x30 pseudo-terminal through
   BSD `script`: the server starts, the client connects and reaches the
-  team screen, and no server is left behind) on each.
-- v3.3.4-av.3 shipped Intel only: on ARM Homebrew is in /opt/homebrew,
-  which the compiler does not search, so the server missed `gdbm.h`;
-  av.4 passes gdbm's include folder to the server's configure.
+  team screen, and no server is left behind) on Intel only: the ARM build
+  cannot run on the Intel runner, so its connect test is skipped there
+  and left to the catalog's own test on an ARM Mac.
+- The server's configure is given gdbm's include folder: Homebrew's (in
+  /opt/homebrew on ARM, which the compiler does not search) or the
+  bottles'.
 
 ## Left out
 

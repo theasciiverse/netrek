@@ -35,6 +35,14 @@ static=${STATIC:-0}
 rm -rf "$out"
 mkdir -p "$build" "$out"
 
+# CROSS_HOST (aarch64-apple-darwin) builds on another Mac: the workflow
+# builds macOS ARM on an Intel runner with CC="clang -arch arm64", and
+# MAC_DEPS is a folder with the ARM libpng, gdbm and gettext (lib/,
+# include/) unpacked from Homebrew's arm64 bottles. Nothing built here is
+# run during the build, so a cross build needs no more than that.
+host=${CROSS_HOST:+--host=$CROSS_HOST}
+brewdep() { if [ -n "${MAC_DEPS:-}" ]; then echo "$MAC_DEPS"; else brew --prefix "$1"; fi; }
+
 # Homebrew's libtool calls itself glibtoolize; autogen.sh asks for libtoolize
 if [ "$(uname -s)" = Darwin ] && ! command -v libtoolize >/dev/null; then
   mkdir -p "$build/bin"
@@ -52,7 +60,13 @@ cd "$build/client"
 sh autogen.sh >autogen.log 2>&1 || { tail -20 autogen.log; exit 1; }
 if [ "$static" = 1 ]; then
   # pkg-config's answers, but with the libraries' static archives
-  PNG_LIBS=$(sh "$root/asciiverse/static-libs.sh" libpng)
+  if [ -n "${MAC_DEPS:-}" ]; then
+    PNG_LIBS="$MAC_DEPS/lib/libpng16.a -lz"
+    PNG_CFLAGS="-I$MAC_DEPS/include/libpng16"
+    export PNG_CFLAGS
+  else
+    PNG_LIBS=$(sh "$root/asciiverse/static-libs.sh" libpng)
+  fi
   export PNG_LIBS
   if [ "${CHAFA:-}" != 0 ]; then
     CHAFA_LIBS=$(sh "$root/asciiverse/static-libs.sh" chafa)
@@ -60,7 +74,7 @@ if [ "$static" = 1 ]; then
     chafa=--with-chafa
   fi
 fi
-./configure --with-backend=term "$chafa" >configure.log 2>&1 \
+./configure $host --with-backend=term "$chafa" >configure.log 2>&1 \
   || { tail -40 configure.log; exit 1; }
 make -j "$jobs" >make.log 2>&1 || { tail -40 make.log; exit 1; }
 cp netrek-client-cow "$out/netrek-client"
@@ -83,7 +97,7 @@ serverld=
 if [ "$static" = 1 ]; then
   # A folder holding only libgdbm.a, searched first, so -lgdbm takes it.
   if [ "$(uname -s)" = Darwin ]; then
-    gdbm=$(brew --prefix gdbm)/lib/libgdbm.a
+    gdbm=$(brewdep gdbm)/lib/libgdbm.a
   else
     gdbm=$(${CC:-cc} -print-file-name=libgdbm.a)
   fi
@@ -94,14 +108,14 @@ if [ "$static" = 1 ]; then
   if [ "$(uname -s)" = Darwin ]; then
     # Homebrew's gdbm speaks through gettext's libintl; on ARM Homebrew is
     # in /opt/homebrew, which the compiler does not search by itself
-    LIBS="$(brew --prefix gettext)/lib/libintl.a -liconv -framework CoreFoundation ${LIBS:-}"
-    CPPFLAGS="-I$(brew --prefix gdbm)/include ${CPPFLAGS:-}"
-    CFLAGS="${CFLAGS:--g -O2} -I$(brew --prefix gdbm)/include"
+    LIBS="$(brewdep gettext)/lib/libintl.a -liconv -framework CoreFoundation ${LIBS:-}"
+    CPPFLAGS="-I$(brewdep gdbm)/include ${CPPFLAGS:-}"
+    CFLAGS="${CFLAGS:--g -O2} -I$(brewdep gdbm)/include"
     export LIBS CPPFLAGS CFLAGS
   fi
 fi
 LDFLAGS="$serverld ${LDFLAGS:-}" \
-  ./configure --prefix="$build/server-install" >configure.log 2>&1 \
+  ./configure $host --prefix="$build/server-install" >configure.log 2>&1 \
   || { tail -40 configure.log; exit 1; }
 # serially on macOS: the server's "make depend" races there under -j
 sjobs=$jobs; [ "$(uname -s)" = Darwin ] && sjobs=1

@@ -38,10 +38,12 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
-          # configure runs what it builds, and Homebrew's libraries are the
-          # runner's own architecture, so each Mac on its own runner
+          # ARM cross-built on Intel (macos-15 runners are too scarce):
+          # clang -arch arm64, with libpng, gdbm and gettext from Homebrew's
+          # arm64 bottles; it cannot run there, so no smoke test for it
+          # (the catalog's own test runs it on an ARM Mac)
           - { target: x86_64-apple-darwin, runner: macos-15-intel }
-          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: aarch64-apple-darwin, runner: macos-15-intel, cross: arm64 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -63,19 +65,51 @@ jobs:
         # will not link statically there), so the pictures are the plain
         # ones; no ALSA, so no sound
         if: runner.os == 'macOS'
-        run: brew install autoconf automake libtool pkgconf libpng gdbm gettext
+        run: |
+          brew install autoconf automake libtool pkgconf libpng gdbm gettext
+          if [ -n "${{ matrix.cross }}" ]; then
+            deps="$RUNNER_TEMP/armdeps"; bottles="$RUNNER_TEMP/bottles"
+            mkdir -p "$deps" "$bottles"
+            for f in libpng gdbm gettext; do
+              got=
+              for tag in arm64_sequoia arm64_sonoma arm64_tahoe; do
+                # the bottle's address and checksum from Homebrew's API (brew
+                # on Intel lists no bottles), fetched from GitHub's registry
+                # as brew does (anonymous token QQ==)
+                set -- $(curl -fsSL --retry 3 "https://formulae.brew.sh/api/formula/$f.json" | python3 -c 'import json,sys; b=json.load(sys.stdin)["bottle"]["stable"]["files"].get(sys.argv[1]); print(b["url"], b["sha256"]) if b else None' $tag)
+                [ $# = 2 ] || continue
+                curl -fsSL --retry 3 -H "Authorization: Bearer QQ==" -o "$bottles/$f.tar.gz" "$1" || continue
+                echo "$2  $bottles/$f.tar.gz" | shasum -a 256 -c - || exit 1
+                tar -xzf "$bottles/$f.tar.gz" -C "$bottles"; echo "$f: $tag bottle"; got=1; break
+              done
+              [ -n "$got" ] || { echo "no arm64 bottle of $f"; exit 1; }
+            done
+            for d in "$bottles"/*/*; do
+              [ -d "$d/lib" ] || continue
+              ditto "$d/lib" "$deps/lib"
+              [ -d "$d/include" ] && ditto "$d/include" "$deps/include"
+            done
+            ls "$deps/lib"/*.a
+            for a in libpng16 libgdbm libintl; do echo "$a: $(lipo -archs "$deps/lib/$a.a")"; done
+          fi
 
       - name: Build (macOS)
         if: runner.os == 'macOS'
         env:
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
+          if [ -n "${{ matrix.cross }}" ]; then
+            export CC="clang -arch arm64" CROSS_HOST=aarch64-apple-darwin MAC_DEPS="$RUNNER_TEMP/armdeps"
+          fi
           STATIC=1 CHAFA=0 sh asciiverse/build.sh
           cd av-build/netrek
           bad=0
           for f in $(find . -type f -perm -u+x); do
             file "$f" | grep -q Mach-O || continue
-            echo "$f"; otool -L "$f" | tail -n +2
+            echo "$f: $(lipo -archs "$f")"; otool -L "$f" | tail -n +2
+            if [ -n "${{ matrix.cross }}" ] && [ "$(lipo -archs "$f")" != arm64 ]; then
+              echo "$f is not arm64"; bad=1
+            fi
             if otool -L "$f" | tail -n +2 | grep -v -E "^\s*/(usr/lib|System/Library)/"; then
               echo "$f links a library outside the system"; bad=1
             fi
@@ -136,7 +170,7 @@ jobs:
           ! pgrep -x netrekd
 
       - name: Smoke test (macOS)
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !matrix.cross
         # as on Linux, through BSD script, perl sending the TERM that
         # timeout sends there
         run: |
